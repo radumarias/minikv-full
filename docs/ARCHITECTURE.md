@@ -18,7 +18,7 @@ flowchart TD
 
 ## A write
 
-1. The program waits for the lock on the folder, reads and checks `minikv.data`, and syncs it.
+1. The program makes the folder if it is missing, and syncs the names of all folders above it. It waits for the lock on the folder, which readers and writers get one after the other, reads and checks `minikv.data`, and syncs it.
 2. **It settles what others left.** The newest page is written once more, because a sync that went well proves nothing about bytes from before one that failed. What a cut-off write left behind the end is cut off. If whole records stand there, they count, and the whole file is copied to a new one. They can't be written again in their place, because `get` may have shown them, and a loss of power could spoil them just then.
 3. The records are added at the end, and synced.
 4. The older of the two pages is written anew with the new number, end and checksum, and synced. Then comes `ok`.

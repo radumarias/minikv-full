@@ -10,7 +10,7 @@ It is one file to which every write is added, and two pages at its beginning tha
 
 **How.** [ARCHITECTURE.md](../../docs/ARCHITECTURE.md) has the way of a write and what may be found after a kill. The choices that the contract left open are in [CHOICES.md](../../docs/CHOICES.md).
 
-**Failed attempts:** 0.
+**Failed attempts:** 0. All checks and hidden tests were green, and the first review then found three things: a writer could wait for ever beside many readers, the simulation accepted too much, and the name of a new folder wasn't always safe before the first `ok`. They are fixed, each with a test that was red before.
 
 **Undo:** there is no flag, because it is the first version. It is undone by not using it.
 

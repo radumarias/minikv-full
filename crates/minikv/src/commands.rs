@@ -1,8 +1,8 @@
 //! The commands that a person types.
 
-use crate::folder::{is_there, lock, prepare, Folder};
+use crate::folder::{is_there, lock, make, make_names_safe, Folder};
 use crate::lines::{parse, Line, Lines};
-use crate::store::{check, check_key, Change, Error, Store};
+use crate::store::{check, check_key, Change, Error, Store, DATA};
 use std::ffi::OsStr;
 use std::fmt;
 use std::io::{self, BufWriter, Read, Write};
@@ -109,12 +109,16 @@ pub(crate) fn run(args: &[Vec<u8>], input: impl Read, out: impl Write) -> Result
 }
 
 /// The store as it is now, or nothing if there is no such folder. Nobody has to wait for what comes after this.
-// rule: S8 v1, S9 v1
+// rule: S1 v1, S8 v1, S9 v1
 fn look(dir: &Path) -> Result<Option<Store<Folder>>, Stop> {
     if !is_there(dir).map_err(trouble)? {
         return Ok(None);
     }
-    let _lock = lock(dir, false).map_err(trouble)?;
+    // Whatever is shown from here on has to stay, and that takes the names of the folders too.
+    if dir.join(DATA).exists() {
+        make_names_safe(dir).map_err(trouble)?;
+    }
+    let _lock = lock(dir).map_err(trouble)?;
     Ok(Some(Store::open(Folder::new(dir, false))?))
 }
 
@@ -140,9 +144,9 @@ fn scan(dir: &Path, out: &mut impl Write) -> Result<u8, Stop> {
 
 // rule: S1 v1, S9 v1
 fn write(dir: &Path, out: &mut impl Write, step: impl FnOnce(&mut Store<Folder>) -> Result<u64, Error>) -> Result<u8, Stop> {
-    prepare(dir).map_err(trouble)?;
+    make(dir).map_err(trouble)?;
     let number = {
-        let _lock = lock(dir, true).map_err(trouble)?;
+        let _lock = lock(dir).map_err(trouble)?;
         step(&mut Store::open(Folder::new(dir, true))?)?
     };
     answer(out, &[number]).map_err(Stop::Answer)?;
@@ -152,9 +156,9 @@ fn write(dir: &Path, out: &mut impl Write, step: impl FnOnce(&mut Store<Folder>)
 /// Carries out the lines as they come. It holds the folder only while it writes, never while it waits or prints.
 // rule: S5 v1, S9 v1
 fn load(dir: &Path, input: impl Read, out: &mut impl Write) -> Result<u8, Stop> {
-    prepare(dir).map_err(trouble)?;
+    make(dir).map_err(trouble)?;
     let mut store = {
-        let _lock = lock(dir, true).map_err(trouble)?;
+        let _lock = lock(dir).map_err(trouble)?;
         Store::open(Folder::new(dir, true))?
     };
     let mut lines = Lines::new(input);
@@ -196,7 +200,7 @@ fn carry_out(dir: &Path, store: &mut Store<Folder>, lines: Vec<Line>, numbers: &
     if lines.is_empty() {
         return Ok(());
     }
-    let _lock = lock(dir, true).map_err(trouble)?;
+    let _lock = lock(dir).map_err(trouble)?;
     store.refresh()?;
     let mut changes = vec![];
     for line in lines {

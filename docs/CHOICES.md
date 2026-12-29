@@ -11,3 +11,5 @@ What a contract left open and an agent decided on its own, with the reason. A pe
 | `commands.rs` | A message about wrong lines names the number of the line | So the user finds it in a long file |
 | Tests | No `loom`, no valgrind | The program has one thread and no `unsafe` |
 | `scripts/miri-tests.txt` | Only `small.rs` runs under Miri | The other ones take many minutes there, and there is no `unsafe` that they could find something in |
+| `folder.rs`, `lock` | Those who only look at a store wait for each other too | If they could look together, somebody who wants to write might never get a turn. Each needs the folder only until the file is checked, and not while it prints |
+| `folder.rs`, `make_names_safe` | Every command syncs the names of all folders above. If one can't be read, the command stops with exit code 3, unless only its owner can make something there and may read it, so that it isn't ours | An `ok` would be worth nothing if the folder itself could vanish. The exception is for places like `/home` that are closed to most users |

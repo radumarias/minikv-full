@@ -1,11 +1,11 @@
 //! A real folder on the disk.
 
-use crate::store::{Disk, DATA};
+use crate::store::Disk;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Error, ErrorKind, Result};
-use std::os::unix::fs::FileExt;
+use std::os::unix::fs::{FileExt, MetadataExt};
 use std::path::{Path, PathBuf};
 
 /// The files of one folder. A file stays open once `len` or `write` has found it, so a program goes on reading the file
@@ -35,48 +35,58 @@ pub(crate) fn is_there(path: &Path) -> Result<bool> {
 }
 
 /// The folder in which this one stands.
-fn above(path: &Path) -> Option<&Path> {
-    path.parent().map(|p| if p.as_os_str().is_empty() { Path::new(".") } else { p })
+fn above(path: &Path) -> &Path {
+    path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."))
 }
 
 fn sync_names(path: &Path) -> Result<()> {
     File::open(path)?.sync_all()
 }
 
-/// Makes the folder, and those above it that are missing. The name of each is safe before the next one is made, so only
-/// the name of the lowest one that is there already can be unsafe, if a program was killed after it had made it.
+/// Whether only somebody else can have made something in this folder, if we may not read it: only its owner may make
+/// something there, and its owner may read it.
+fn is_foreign(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|what| what.mode() & 0o400 != 0 && what.mode() & 0o022 == 0)
+}
+
+fn unsafe_name(path: &Path, e: Error) -> Error {
+    Error::new(e.kind(), format!("the names in {} can't be made safe: {e}", path.display()))
+}
+
+/// Makes the name of a folder safe, and the names of all above it, whoever made them. Otherwise a loss of power could
+/// take the whole folder away.
 // rule: S1 v1
-fn make(path: &Path) -> Result<()> {
-    let above = above(path);
+pub(crate) fn make_names_safe(path: &Path) -> Result<()> {
+    fs::canonicalize(path)?.ancestors().skip(1).try_for_each(|above| match sync_names(above) {
+        Err(e) if e.kind() == ErrorKind::PermissionDenied && is_foreign(above) => Ok(()),
+        other => other.map_err(|e| unsafe_name(above, e)),
+    })
+}
+
+/// Makes the folder, and those above it that are missing. The name of each is safe before the next one is made.
+// rule: S1 v1
+pub(crate) fn make(path: &Path) -> Result<()> {
     if is_there(path)? {
-        return match above.map_or(Ok(()), sync_names) {
-            // Who may not read the folder above has not made this one either.
-            Err(e) if e.kind() == ErrorKind::PermissionDenied => Ok(()),
-            other => other,
-        };
+        return make_names_safe(path);
     }
-    above.map_or(Ok(()), make)?;
+    let above = above(path);
+    make(above)?;
+    // Opened before anything is made, so that nothing is left behind if its names can't be made safe.
+    let names = File::open(above).map_err(|e| unsafe_name(above, e))?;
     match fs::create_dir(path) {
         Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
         other => other?,
     }
-    above.map_or(Ok(()), sync_names)
+    names.sync_all().map_err(|e| unsafe_name(above, e))
 }
 
-/// Makes the folder, unless there is a store in it already.
-pub(crate) fn prepare(path: &Path) -> Result<()> {
-    if is_there(path)? && path.join(DATA).exists() {
-        return Ok(());
-    }
-    make(path)
-}
-
-/// Waits until nobody writes there, and for a writer also until nobody reads.
+/// Waits until nobody else is in the folder. Those who only look wait in the same line as those who write. If they
+/// could look together, new ones would always come in before somebody who wants to write.
 // rule: S9 v1
-pub(crate) fn lock(path: &Path, to_write: bool) -> Result<Lock> {
+pub(crate) fn lock(path: &Path) -> Result<Lock> {
     let folder = File::open(path)?;
     loop {
-        match if to_write { folder.lock() } else { folder.lock_shared() } {
+        match folder.lock() {
             Err(e) if e.kind() == ErrorKind::Interrupted => {}
             other => return other.map(|()| Lock(folder)),
         }
