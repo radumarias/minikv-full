@@ -1,0 +1,11 @@
+[package]
+name = "testkit"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+minikv = { path = "../minikv" }
+
+[lints]
+workspace = true
