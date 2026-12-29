@@ -1,0 +1,45 @@
+{
+ "about": "HUMAN PART, AI-SIMULATED. A change to one of these counts at least as medium in criticality, whatever the reviewing agent thinks, so a person looks.",
+ "paths": [
+  {
+   "glob": "crates/minikv/src/*",
+   "why": "what the user's data goes through"
+  },
+  {
+   "glob": "Cargo.lock",
+   "why": "a new dependency"
+  },
+  {
+   "glob": "scripts/*",
+   "why": "a check could be switched off"
+  },
+  {
+   "glob": "*Cargo.toml",
+   "why": "a test could be left out, or a new dependency come in"
+  },
+  {
+   "glob": "*.gitattributes",
+   "why": "a change could be hidden"
+  },
+  {
+   "glob": "AGENTS.md",
+   "why": "how every agent works"
+  },
+  {
+   "glob": "skills/*",
+   "why": "how every agent works"
+  },
+  {
+   "glob": "crates/reference/*",
+   "why": "what the program is compared with"
+  },
+  {
+   "glob": "*.cargo/*",
+   "why": "tests could run with another program"
+  },
+  {
+   "glob": "*build.rs",
+   "why": "it runs while the project is built"
+  }
+ ]
+}

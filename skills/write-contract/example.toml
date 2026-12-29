@@ -1,0 +1,42 @@
+# An example of a part that has nothing to do with this project: a shelf for books.
+# `scripts/contracts.py write` makes the diagram and the tables of example.md from such a file, and a test
+# that doesn't compile when the code differs. `rust` is for that test; people can skip it.
+part = "shelf"
+use = ["minikv::shelf::{Error, Shelf, MAX_BOOKS}"]
+
+[[const]]
+name = "MAX_BOOKS"
+value = "40"
+says = "The most books that fit."
+
+[[type]]
+name = "Shelf"
+says = "Books in the order in which they were put there."
+rust_fields = false
+field = [{ name = "books", says = "the names of the books" }]
+uses = [{ name = "Error", says = "can answer with" }]
+
+[[type]]
+name = "Error"
+kind = "enum"
+says = "Why a call was refused."
+can = ["std::fmt::Debug", "std::fmt::Display"]
+variant = [
+  { name = "Full", says = "No more room. Nothing changed." },
+  { name = "Io", rust = ["std::io::Error"], says = "The disk failed." },
+]
+
+[[call]]
+on = "Shelf"
+name = "add"
+takes = ["the name of a book"]
+returns = "how many books are there now"
+errors = "Full"
+example = "on an empty shelf, add `Dune`: 1"
+rust = "fn(&mut Shelf, &str) -> Result<usize, Error>"
+
+# What a person types, or a line that a program understands. It needs no `use` and no `rust`.
+[[command]]
+say = "shelf <dir> add BOOK"
+answer = "`ok <how many books>`. Exit code 0"
+example = "`shelf home add Dune` on an empty shelf prints `ok 1`"
