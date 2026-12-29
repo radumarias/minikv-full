@@ -26,6 +26,7 @@ struct Story {
     /// The disk had an error, and nothing got its `ok` since then.
     doubt: bool,
     told: Told,
+    wrong: Option<String>,
 }
 
 /// What the first writes leave behind.
@@ -50,6 +51,7 @@ pub fn story(seed: u64) -> Result<Told, String> {
         safe: 0,
         doubt: false,
         told: Told::default(),
+        wrong: None,
     };
     for _ in 0..8 {
         let fault = story.session()?;
@@ -70,7 +72,7 @@ impl Story {
                 return Err(format!("said {e} where only the disk failed"));
             }
         }
-        Ok(fault)
+        self.wrong.take().map_or(Ok(fault), Err)
     }
 
     fn work(&mut self) -> Result<(), Error> {
@@ -92,6 +94,9 @@ impl Story {
         self.history.truncate(store.number() as usize);
         self.history.extend(changes.iter().cloned());
         let number = store.write(&changes)?;
+        if number as usize != self.history.len() {
+            self.wrong = Some(format!("answered {number} to write number {}", self.history.len()));
+        }
         self.told.writes += changes.len() as u64;
         self.safe = number as usize;
         self.doubt = false;
