@@ -7,3 +7,6 @@ The tests exist, but the agent that writes the code may not see them. For each c
 | Change | File, once it joins | SHA-256 |
 |---|---|---|
 | [1. The store](../changes/0001-store.md) | `human/acceptance/0001-store.rs` | `9d0ee7a9c58a88634016732f308d387aaedff50a9a6b756ee323cfe1e14485a4` |
+| The same, corrected after the first build | the same | `f5d943dde12085c5055c7db0cd215db3566d058bb9785384f2ac7102ff2f971d` |
+
+The correction: a helper of the tests stopped with an error of its own where the contract says that there is simply nothing to read. That made the tests of S11 red although the program was right. Four lines of the helper changed. No test was added, taken away or asks for anything else. The person can compare the two files, which the session that wrote them keeps.
