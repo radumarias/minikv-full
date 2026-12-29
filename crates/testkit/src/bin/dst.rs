@@ -18,7 +18,6 @@ fn main() {
                 all.kills += told.kills;
                 all.errors += told.errors;
                 all.power_losses += told.power_losses;
-                all.doubts += told.doubts;
             }
             Err(what) => {
                 eprintln!("seed {seed}: the store {what}");
@@ -27,8 +26,4 @@ fn main() {
         }
     }
     println!("{count} stories: {all:?}");
-    if all.doubts * 1000 > all.errors {
-        eprintln!("the store said \"damaged\" too often after an error of the disk");
-        exit(1);
-    }
 }

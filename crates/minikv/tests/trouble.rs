@@ -4,6 +4,8 @@ mod program;
 use program::*;
 use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -90,6 +92,81 @@ fn ten_programs_at_once() {
     numbers.sort();
     assert_eq!(numbers, (1..=200).collect::<Vec<_>>());
     assert_eq!(say(&dir, "scan").0.lines().count(), 200);
+}
+
+// rule: S9 v1
+#[test]
+fn a_put_gets_its_turn_beside_many_that_look() {
+    let dir = tempdir().unwrap();
+    let text: String = (0..100_000).map(|n| format!("put k{n} {n:0100}\n")).collect();
+    load(dir.path(), text.as_bytes());
+    let done = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|s| {
+        for _ in 0..8 {
+            s.spawn(|| {
+                while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                    assert_eq!(say(dir.path(), "get k7").1, 0);
+                }
+            });
+        }
+        let start = std::time::Instant::now();
+        let puts: Vec<_> = (0..5)
+            .map(|n| {
+                let mut put = command(dir.path(), &[b"put", b"new", b"1"]).spawn().unwrap();
+                while put.try_wait().unwrap().is_none() && start.elapsed() < Duration::from_secs(20) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                let _ = put.kill();
+                (n, put.wait().unwrap().code())
+            })
+            .collect();
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(puts, (0..5).map(|n| (n, Some(0))).collect::<Vec<_>>(), "after {:?}", start.elapsed());
+    });
+}
+
+/// The program as somebody who isn't root, because root may do everything.
+fn as_nobody(exe: &Path, dir: &Path, text: &str) -> (String, i32) {
+    let mut command = Command::new(exe);
+    if std::fs::metadata("/proc/self").unwrap().uid() == 0 {
+        command.uid(65534).gid(65534);
+    }
+    let (out, code) = answer(command.arg(dir).args(text.split(' ')).stdin(Stdio::null()).output().unwrap());
+    (String::from_utf8(out).unwrap(), code)
+}
+
+// rule: S1 v1
+#[test]
+fn no_ok_if_the_name_of_the_folder_can_not_be_made_safe() {
+    let home = tempdir().unwrap();
+    let rights = |path: &Path, mode| std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    rights(home.path(), 0o755);
+    let exe = home.path().join("minikv");
+    std::fs::copy(EXE, &exe).unwrap();
+    rights(&exe, 0o755);
+    // Everybody can make a folder here, and nobody can see or sync the names.
+    let blind = home.path().join("blind");
+    std::fs::create_dir(&blind).unwrap();
+    rights(&blind, 0o333);
+    for _ in 0..2 {
+        assert_eq!(as_nobody(&exe, &blind.join("shop"), "put a 1"), ("".into(), 3));
+    }
+    assert!(!blind.join("shop").exists());
+    std::fs::create_dir(blind.join("made")).unwrap();
+    rights(&blind.join("made"), 0o777);
+    for _ in 0..2 {
+        assert_eq!(as_nobody(&exe, &blind.join("made"), "put a 1"), ("".into(), 3));
+    }
+    // Only the owner makes something here, and may see it. So whoever can't see it has made nothing.
+    let foreign = home.path().join("foreign");
+    std::fs::create_dir_all(foreign.join("mine")).unwrap();
+    rights(&foreign.join("mine"), 0o777);
+    if std::fs::metadata("/proc/self").unwrap().uid() == 0 {
+        rights(&foreign, 0o711);
+    }
+    assert_eq!(as_nobody(&exe, &foreign.join("mine/shop"), "put a 1"), ("ok 1\n".into(), 0));
+    assert_eq!(as_nobody(&exe, &foreign.join("mine/shop"), "get a"), ("1\n".into(), 0));
+    rights(&blind, 0o755);
 }
 
 // rule: S9 v1

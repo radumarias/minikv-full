@@ -12,8 +12,6 @@ pub struct Told {
     pub kills: u64,
     pub errors: u64,
     pub power_losses: u64,
-    /// The store said "damaged" after an error of the disk and a loss of power. Allowed, but it should be rare.
-    pub doubts: u64,
 }
 
 struct Story {
@@ -59,9 +57,7 @@ pub fn story(seed: u64) -> Result<Told, String> {
     };
     for _ in 0..8 {
         let fault = story.session()?;
-        if !story.aftermath(fault)? {
-            break;
-        }
+        story.aftermath(fault)?;
     }
     Ok(story.told)
 }
@@ -117,8 +113,8 @@ impl Story {
         Change::Put(key, self.random.bytes(len))
     }
 
-    /// The disk works again, perhaps after the power was gone. False if the story ends here.
-    fn aftermath(&mut self, fault: Fault) -> Result<bool, String> {
+    /// The disk works again, perhaps after the power was gone.
+    fn aftermath(&mut self, fault: Fault) -> Result<(), String> {
         if self.disk.repair() {
             match fault {
                 Fault::Killed => self.told.kills += 1,
@@ -132,17 +128,11 @@ impl Story {
             self.look()?;
         }
         if self.random.one_in(2) {
-            return Ok(true);
+            return Ok(());
         }
         self.disk.lose_power(&mut self.random);
         self.told.power_losses += 1;
-        match self.look() {
-            Err(_) if self.doubt && matches!(Store::open(self.disk.clone()), Err(Error::Damaged(_))) => {
-                self.told.doubts += 1;
-                Ok(false)
-            }
-            other => other.map(|()| true),
-        }
+        self.look()
     }
 
     /// Opens the store and compares it with the history.
