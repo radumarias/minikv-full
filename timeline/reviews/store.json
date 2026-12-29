@@ -1,17 +1,17 @@
 {
- "commit": "793f3cbd5d4fc6b40d32fdefe0901be54879b3c0",
+ "commit": "a1c647ed815fe4c4d825c94d9ea1721812a31f6d",
  "risk": "medium",
  "why_risk": "A whole new program with its own file format, waits between several programs, and care for disks that fail. It is small, simulated for thousands of cuts and kills, and has no unsafe code.",
  "criticality": "high",
  "why_criticality": "Everything here goes between the user and their data. A mistake could lose a write that had its ok, and there is no flag that would bring it back.",
  "findings": [
-  "MUST CHANGE, S9, sure, tried: a writer can wait for ever while others only read. crates/minikv/src/folder.rs `lock` lets readers in together, also while a writer waits. With 100,000 keys and 8 loops of `get`, two of three `put` had no answer after 9 seconds, and with 4 loops one of five had none after 5. So the commands don't come one after the other.",
-  "MUST CHANGE, S12, sure: the simulation accepts what the contract forbids. crates/testkit/src/story.rs calls `Damaged` after an error of the disk and a loss of power 'allowed', and tests/simulated.rs and dst.rs let some of them pass. S12 and S2 say that the store works again. It didn't happen in 60,000 stories, so the tolerance only hides a later mistake.",
-  "MUST CHANGE, S1, sure, tried, rare: folder.rs `make` skips the sync of the folder above if it may not be read, and its comment says that such a program can't have made the folder. It can: in a folder with the rights 0333 the first `put` makes `shop` and ends with 3, the second says `ok 1`, and nobody ever made the name `shop` safe.",
-  "For information: scripts/check.sh compare will call scripts/compare.py from the next change on, and that file doesn't exist. The author says so too.",
-  "For information: a hidden test of S11 was red at first because of a mistake in a helper of the tests. The helper was corrected and promised anew in human/acceptance/COMMITMENT.md. The program was right.",
+  "The three findings of the first review are fixed. A put beside 16 loops of get and 100,000 keys had its answer in under 0.7 seconds each time. The simulation accepts no 'damaged' any more. No ok comes before the names of the folders are safe.",
+  "For the person, low, tried: folder.rs `make_names_safe` refuses more than it has to. If a folder above the store can't be read or synced, every command ends with 3 and names that folder, also where nothing could be lost. Tried: a folder with the rights 0771 above, for somebody outside of its group, and a file system that can't sync folders, as some read-only systems have at the top. On an ordinary computer neither comes up, and no wrong answer is given.",
+  "For information: those who only look wait for each other now, about 0.04 seconds each with 100,000 keys. That is the price for the turn of a put, and it is in docs/CHOICES.md.",
+  "For information: scripts/check.sh compare will call scripts/compare.py from the next change on, and that file doesn't exist.",
+  "For information: a helper of the hidden tests was corrected after the first build and promised anew in human/acceptance/COMMITMENT.md. The program had been right.",
   "Compared with the brief, the contract promises nothing less. Accepted texts that changed in this branch under the role human: human/contracts/store.md, store.toml and CONTRACTS.md, human/changes/0001-store.md, human/rules.json, human/sources/simulated.json and README.md."
  ],
  "person_needed": true,
- "why_person": "New code for the user's data and a new file format. But first the author has to change three things."
+ "why_person": "New code for the user's data, and a new file format that later versions have to be able to read."
 }
