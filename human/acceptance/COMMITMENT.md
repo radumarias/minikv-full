@@ -3,3 +3,7 @@
 # Hidden acceptance tests: the promise
 
 The tests exist, but the agent that writes the code may not see them. For each change this page has the SHA-256 of the file, written down before any code of that change.
+
+| Change | File, once it joins | SHA-256 |
+|---|---|---|
+| [1. The store](../changes/0001-store.md) | `human/acceptance/0001-store.rs` | `9d0ee7a9c58a88634016732f308d387aaedff50a9a6b756ee323cfe1e14485a4` |
