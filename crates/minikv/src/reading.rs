@@ -9,6 +9,7 @@ use std::io;
 const PIECE: usize = 256 * 1024;
 
 /// A window on the file, so that small records don't need a call of the disk each.
+// rule: S10 v1
 struct Window<'a, D: Disk> {
     disk: &'a D,
     at: u64,

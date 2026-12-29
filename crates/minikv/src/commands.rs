@@ -191,6 +191,7 @@ fn up_to_the_first_wrong(texts: &[Vec<u8>]) -> (Vec<Line>, Option<&'static str>)
 }
 
 /// Writes that stand together become safe together, so that many lines don't take many times as long as one.
+// rule: S5 v1, S9 v1, S10 v1
 fn carry_out(dir: &Path, store: &mut Store<Folder>, lines: Vec<Line>, numbers: &mut Vec<u64>) -> Result<(), Stop> {
     if lines.is_empty() {
         return Ok(());
