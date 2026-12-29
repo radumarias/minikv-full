@@ -1,0 +1,2 @@
+{"part": "store", "attempt": 1, "at": "2026-12-29T23:35:00Z", "seconds": 8, "built": true, "passed": 42, "failed": [], "highest_complexity": 10, "ok": true}
+{"part": "store", "attempt": 2, "at": "2026-12-29T23:48:03Z", "seconds": 10, "built": true, "passed": 44, "failed": [], "highest_complexity": 10, "ok": true}

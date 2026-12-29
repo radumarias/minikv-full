@@ -2,7 +2,7 @@
 
 # Contracts
 
-Page version 1. A contract says what a part takes in, what it gives back and what it must never break. Each part has a page of its own.
+Page version 2. A contract says what a part takes in, what it gives back and what it must never break. Each part has a page of its own.
 Every rule has an ID and a version, like `S4 v1`. Code, tests and decisions refer to rules by ID.
 Signatures are part of the contract. How the inside works is up to the author.
 
@@ -14,3 +14,9 @@ Signatures are part of the contract. How the inside works is up to the author.
 4. **Constraints:** limits, file names and layouts.
 5. **When things fail:** the rules about damage and failure.
 6. **Out of scope:** what nobody should expect.
+
+## The parts
+
+| Part | What it is for | Rules |
+|---|---|---|
+| [Store](store.md) | Keys and values on the disk, and the commands of `minikv` | S1 to S13 |

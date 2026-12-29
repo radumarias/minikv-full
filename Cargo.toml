@@ -1,0 +1,19 @@
+[workspace]
+members = ["crates/minikv", "crates/reference", "crates/testkit"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(loom)"] }
+
+# The tests read and check a lot of bytes, so they get a little speed too. All checks for mistakes stay on.
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+overflow-checks = true

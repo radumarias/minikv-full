@@ -1,0 +1,39 @@
+# How the parts fit together
+
+The [contract](../human/contracts/store.md) says what holds. This page says where it is done. The lines `// rule: ...` in the code lead back to the rules, and [RULES.md](RULES.md) has them in a table.
+
+```mermaid
+flowchart TD
+  main[main.rs, lib.rs: exit code, messages] --> commands[commands.rs: what was typed]
+  commands --> lines[lines.rs: the lines of a load]
+  commands --> folder[folder.rs: the real folder, and waiting for others]
+  commands --> store[store.rs: open, get, write, compact]
+  store --> reading[reading.rs: what counts in the file]
+  store --> layout[layout.rs: pages and records as bytes]
+  reading --> layout
+  layout --> checksum[checksum.rs]
+  store -. uses a Disk .-> folder
+  store -. uses a Disk .-> sim[testkit: a disk that fails on purpose]
+```
+
+## A write
+
+1. The program makes the folder if it is missing, and syncs the names of all folders above it. It waits for the lock on the folder, which readers and writers get one after the other, reads and checks `minikv.data`, and syncs it.
+2. **It settles what others left.** The newest page is written once more, because a sync that went well proves nothing about bytes from before one that failed. What a cut-off write left behind the end is cut off. If whole records stand there, they count, and the whole file is copied to a new one. They can't be written again in their place, because `get` may have shown them, and a loss of power could spoil them just then.
+3. The records are added at the end, and synced.
+4. The older of the two pages is written anew with the new number, end and checksum, and synced. Then comes `ok`.
+
+So at any moment either both pages are whole, or one is being written, and then all records that it was going to name are safe behind the end that the other one names. `reading.rs` accepts exactly these two states and calls everything else damage.
+
+## A load
+
+It takes what stdin has, at most about 1 MB at once, and carries out all whole lines in it as one write. It holds the lock only for that, and not while it prints or waits. After each wait it looks whether the file has changed.
+
+## How it is tested
+
+| Where | What |
+|---|---|
+| `crates/minikv/tests/calls.rs`, `like_reference.rs` | the calls and the program, by example and against `crates/reference` |
+| `simulated.rs`, `crates/testkit`, `dst` | kills, errors and losses of power at every call, and in long random stories |
+| `damage.rs`, `fuzz/fuzz_targets/damage.rs` | every byte changed, every length, and several blows at once |
+| `commands.rs`, `trouble.rs`, `speed.rs` | the real program: what it prints, `kill -9`, ten at once, a full disk, a hundred thousand keys |

@@ -1,0 +1,100 @@
+//! The program and the store against the slow and simple version of them.
+
+mod program;
+use minikv::store::{Change, Store};
+use program::*;
+use proptest::prelude::*;
+use reference::Reference;
+use testkit::SimDisk;
+
+fn key() -> impl Strategy<Value = Vec<u8>> {
+    prop_oneof![
+        8 => prop::collection::vec(prop::sample::select(vec![0u8, b'a', b'b', 0x7f, 0x80, 0xff]), 1..3),
+        1 => prop::collection::vec(1u8..=255, 1..40),
+    ]
+}
+
+fn value() -> impl Strategy<Value = Vec<u8>> {
+    prop_oneof![4 => prop::collection::vec(any::<u8>(), 0..20), 1 => prop::collection::vec(any::<u8>(), 0..9000)]
+}
+
+/// Lines for `load`, most of them right.
+fn line() -> impl Strategy<Value = Vec<u8>> {
+    prop_oneof![
+        60 => (key(), value()).prop_map(|(k, v)| [b"put ".to_vec(), k, b" ".to_vec(), v].concat()),
+        20 => key().prop_map(|k| [b"del ".to_vec(), k].concat()),
+        3 => Just(b"compact".to_vec()),
+        1 => prop::collection::vec(prop::sample::select(b"put del \r\t".to_vec()), 0..12),
+    ]
+}
+
+#[derive(Clone, Debug)]
+enum Step {
+    Write(Vec<(Vec<u8>, Option<Vec<u8>>)>),
+    Compact,
+    Reopen,
+    Refresh,
+}
+
+fn step() -> impl Strategy<Value = Step> {
+    prop_oneof![
+        6 => prop::collection::vec((key(), prop::option::weighted(0.7, value())), 1..5).prop_map(Step::Write),
+        1 => Just(Step::Compact),
+        1 => Just(Step::Reopen),
+        1 => Just(Step::Refresh),
+    ]
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 60, failure_persistence: None, ..ProptestConfig::default() })]
+
+    // rule: S3 v1, S4 v1, S5 v1, S6 v1, S13 v1
+    #[test]
+    fn loads_gets_and_scans(texts in prop::collection::vec((prop::collection::vec(line(), 0..30), any::<bool>()), 1..4), looked_up in key()) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut reference = Reference::default();
+        for (lines, last_is_whole) in texts {
+            let mut text = lines.join(&b'\n');
+            if last_is_whole { text.push(b'\n'); }
+            prop_assert_eq!(load(dir.path(), &text), reference.load(&text));
+            prop_assert_eq!(raw(dir.path(), &[b"scan"]), reference.scan());
+            if !looked_up.contains(&0) {
+                prop_assert_eq!(raw(dir.path(), &[b"get", &looked_up]), reference.get(&looked_up));
+            }
+        }
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 400, failure_persistence: None, ..ProptestConfig::default() })]
+
+    // rule: S3 v1, S4 v1, S6 v1
+    #[test]
+    fn calls(steps in prop::collection::vec(step(), 1..25)) {
+        let disk = SimDisk::default();
+        let mut store = Store::open(disk.clone()).unwrap();
+        let mut reference = Reference::default();
+        for step in steps {
+            match step {
+                Step::Write(writes) => {
+                    for (k, v) in &writes {
+                        match v { Some(v) => reference.put(k, v), None => reference.del(k) };
+                    }
+                    let changes: Vec<Change> = writes.into_iter().map(|(k, v)| match v { Some(v) => Change::Put(k, v), None => Change::Del(k) }).collect();
+                    prop_assert_eq!(store.write(&changes).unwrap(), reference.number);
+                }
+                Step::Compact => {
+                    prop_assert_eq!(store.compact().unwrap(), reference.number);
+                    let room: usize = disk.everything().values().map(Vec::len).sum();
+                    let limit = 10_000 + reference.sorted().iter().map(|(k, v)| k.len() + v.len() + 32).sum::<usize>();
+                    prop_assert!(room <= limit);
+                }
+                Step::Reopen => store = Store::open(disk.clone()).unwrap(),
+                Step::Refresh => store.refresh().unwrap(),
+            }
+            let found: Vec<_> = store.keys().into_iter().map(|k| { let v = store.get(&k).unwrap().unwrap(); (k, v) }).collect();
+            prop_assert_eq!(found, reference.sorted());
+            prop_assert_eq!(store.number(), reference.number);
+        }
+    }
+}

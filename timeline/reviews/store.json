@@ -1,0 +1,17 @@
+{
+ "commit": "a1c647ed815fe4c4d825c94d9ea1721812a31f6d",
+ "risk": "medium",
+ "why_risk": "A whole new program with its own file format, waits between several programs, and care for disks that fail. It is small, simulated for thousands of cuts and kills, and has no unsafe code.",
+ "criticality": "high",
+ "why_criticality": "Everything here goes between the user and their data. A mistake could lose a write that had its ok, and there is no flag that would bring it back.",
+ "findings": [
+  "The three findings of the first review are fixed. A put beside 16 loops of get and 100,000 keys had its answer in under 0.7 seconds each time. The simulation accepts no 'damaged' any more. No ok comes before the names of the folders are safe.",
+  "For the person, low, tried: folder.rs `make_names_safe` refuses more than it has to. If a folder above the store can't be read or synced, every command ends with 3 and names that folder, also where nothing could be lost. Tried: a folder with the rights 0771 above, for somebody outside of its group, and a file system that can't sync folders, as some read-only systems have at the top. On an ordinary computer neither comes up, and no wrong answer is given.",
+  "For information: those who only look wait for each other now, about 0.04 seconds each with 100,000 keys. That is the price for the turn of a put, and it is in docs/CHOICES.md.",
+  "For information: scripts/check.sh compare will call scripts/compare.py from the next change on, and that file doesn't exist.",
+  "For information: a helper of the hidden tests was corrected after the first build and promised anew in human/acceptance/COMMITMENT.md. The program had been right.",
+  "Compared with the brief, the contract promises nothing less. Accepted texts that changed in this branch under the role human: human/contracts/store.md, store.toml and CONTRACTS.md, human/changes/0001-store.md, human/rules.json, human/sources/simulated.json and README.md."
+ ],
+ "person_needed": true,
+ "why_person": "New code for the user's data, and a new file format that later versions have to be able to read."
+}
