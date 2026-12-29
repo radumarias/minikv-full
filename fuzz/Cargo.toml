@@ -1,0 +1,31 @@
+[package]
+name = "minikv-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+arbitrary = { version = "1", features = ["derive"] }
+libfuzzer-sys = "0.4"
+minikv = { path = "../crates/minikv" }
+reference = { path = "../crates/reference" }
+testkit = { path = "../crates/testkit" }
+
+[[bin]]
+name = "damage"
+path = "fuzz_targets/damage.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "calls"
+path = "fuzz_targets/calls.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]

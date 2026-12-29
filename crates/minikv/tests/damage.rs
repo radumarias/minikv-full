@@ -36,7 +36,7 @@ fn stores() -> Vec<SimDisk> {
     let calls = killed.calls() - before;
     // The page is half written then, because a call that fails writes a part.
     killed.fail_at(killed.calls() + calls - 1, Fault::Killed);
-    store.write(&[put("a", "2")]).unwrap_err();
+    store.write(&[put("a", "2"), put("b", "3")]).unwrap_err();
     killed.repair();
     vec![plain, small, killed]
 }
@@ -114,6 +114,25 @@ fn the_small_files_can_not_mislead() {
     assert!(disk.bytes("minikv.txt").is_some(), "the next write makes it again");
     store.compact().unwrap();
     assert!(disk.bytes("minikv.new").is_none(), "the next compact replaces it");
+}
+
+// rule: S11 v1
+#[test]
+fn damage_that_comes_after_the_first_look() {
+    let disk = &stores()[0];
+    let store = Store::open(disk.clone()).unwrap();
+    let whole = disk.bytes("minikv.data").unwrap();
+    for at in 8192..whole.len() {
+        let mut bytes = whole.clone();
+        bytes[at] ^= 4;
+        for bytes in [bytes, whole[..at].to_vec()] {
+            disk.damage("minikv.data", Some(bytes));
+            match store.get(b"milk") {
+                Ok(value) => assert_eq!(value.unwrap(), b"4"),
+                Err(e) => assert!(matches!(e, Error::Damaged(_)), "{e}"),
+            }
+        }
+    }
 }
 
 proptest! {

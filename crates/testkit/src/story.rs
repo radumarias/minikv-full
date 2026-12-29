@@ -21,8 +21,11 @@ struct Story {
     random: Random,
     /// Every write that may be there, in order.
     history: Vec<Change>,
-    /// As many of them have to be there.
+    /// As many of them got their `ok`, so they have to be there.
     safe: usize,
+    /// As many were seen in the store. They have to stay too, unless the disk has an error: a write that never got its
+    /// `ok` may go then, says the contract under "Out of scope".
+    shown: usize,
     /// The disk had an error, and nothing got its `ok` since then.
     doubt: bool,
     told: Told,
@@ -49,6 +52,7 @@ pub fn story(seed: u64) -> Result<Told, String> {
         random: Random::new(seed),
         history: vec![],
         safe: 0,
+        shown: 0,
         doubt: false,
         told: Told::default(),
         wrong: None,
@@ -99,6 +103,7 @@ impl Story {
         }
         self.told.writes += changes.len() as u64;
         self.safe = number as usize;
+        self.shown = self.safe;
         self.doubt = false;
         Ok(())
     }
@@ -148,18 +153,16 @@ impl Story {
             return Err("a look changed a file".into());
         }
         let number = store.number() as usize;
-        if number < self.safe || number > self.history.len() {
-            return Err(format!("has {number} writes, but {} are safe and {} were made", self.safe, self.history.len()));
+        let least = if self.doubt { self.safe } else { self.safe.max(self.shown) };
+        if number < least || number > self.history.len() {
+            return Err(format!("has {number} writes, but {least} are safe and {} were made", self.history.len()));
         }
         let found: Result<BTreeMap<_, _>, Error> =
             store.keys().into_iter().map(|k| store.get(&k).map(|v| (k, v.unwrap_or_default()))).collect();
         if found.map_err(|e| e.to_string())? != after(&self.history[..number]) {
             return Err(format!("isn't what the first {number} writes left"));
         }
-        // What was shown is safe too, unless the disk had an error that a look can't make up for.
-        if !self.doubt {
-            self.safe = number;
-        }
+        self.shown = number;
         Ok(())
     }
 }

@@ -53,9 +53,8 @@ fn check(disk: &SimDisk, safe: u64) -> u64 {
 fn at_every_call(fault: Fault, power: bool) {
     let whole = SimDisk::default();
     assert_eq!(work(&whole).unwrap(), 7);
-    let step = if cfg!(miri) { 9 } else { 1 };
-    for call in (1..=whole.calls()).step_by(step) {
-        for seed in 0..if power && !cfg!(miri) { 40 } else { 1 } {
+    for call in 1..=whole.calls() {
+        for seed in 0..if power { 40 } else { 1 } {
             let disk = SimDisk::default();
             disk.fail_at(call, fault);
             let Err((safe, Error::Io(_))) = work(&disk) else { panic!("call {call} failed and nobody said so") };
@@ -64,6 +63,7 @@ fn at_every_call(fault: Fault, power: bool) {
                 disk.lose_power(&mut Random::new(seed));
             }
             let shown = check(&disk, safe);
+            assert!(safe == 0 || disk.bytes("minikv.txt").is_some(), "minikv.txt has to be safe before the first ok");
             // What was shown is safe, and the next write gets the next number.
             disk.lose_power(&mut Random::new(seed + 1000));
             assert_eq!(check(&disk, shown), shown);
@@ -94,7 +94,7 @@ fn an_error_at_every_point() {
     for fault in [Fault::Once, Fault::Broken] {
         let whole = SimDisk::default();
         assert_eq!(work(&whole).unwrap(), 7);
-        for call in (1..=whole.calls()).step_by(if cfg!(miri) { 9 } else { 1 }) {
+        for call in 1..=whole.calls() {
             let disk = SimDisk::default();
             disk.fail_at(call, fault);
             let Err((safe, Error::Io(_))) = work(&disk) else { panic!("call {call} failed and nobody said so") };
@@ -110,10 +110,31 @@ fn an_error_at_every_point() {
     }
 }
 
+// rule: S1 v1, S9 v1
+#[test]
+fn another_program_is_killed_while_a_load_waits() {
+    for seed in 0..40 {
+        let disk = SimDisk::default();
+        let mut waits = Store::open(disk.clone()).unwrap();
+        waits.write(&[put("a", "1")]).unwrap();
+        waits.compact().unwrap();
+        // The other one puts a file with the same bytes in its place, and doesn't make the name safe any more.
+        let mut other = Store::open(disk.clone()).unwrap();
+        disk.fail_at(disk.calls() + 6, Fault::Killed);
+        other.compact().unwrap_err();
+        disk.repair();
+        assert!(disk.bytes("minikv.new").is_none(), "it was killed too early for this test");
+        waits.refresh().unwrap();
+        waits.write(&[put("b", "2")]).unwrap();
+        disk.lose_power(&mut Random::new(seed));
+        assert_eq!(Store::open(disk).unwrap().get(b"b").unwrap().unwrap(), b"2");
+    }
+}
+
 // rule: S1 v1, S2 v1, S3 v1, S12 v1
 #[test]
 fn stories_of_many_blows() {
-    let stories = if cfg!(miri) { 4 } else { 2000 };
+    let stories = 2000;
     let (mut doubts, mut writes) = (0, 0);
     for seed in 0..stories {
         let told = story(seed).unwrap_or_else(|e| panic!("seed {seed}: the store {e}"));

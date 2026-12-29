@@ -64,17 +64,18 @@ impl File {
     }
 
     fn sync(&mut self) {
-        let old = std::mem::take(&mut self.old);
-        self.old = self.now.clone();
+        let old = std::mem::replace(&mut self.old, self.now.clone());
+        if !self.state.iter().take(self.now.len()).any(|s| *s == State::Lost) {
+            self.state.clear();
+            self.lengths = (self.now.len(), self.now.len());
+            return;
+        }
         for (at, state) in self.state.iter_mut().enumerate() {
             match state {
                 State::Waiting => *state = State::Safe,
                 State::Lost if at < self.old.len() => self.old[at] = old.get(at).copied().unwrap_or(0),
                 _ => {}
             }
-        }
-        if !self.state.iter().take(self.now.len()).any(|s| *s == State::Lost) {
-            self.lengths = (self.now.len(), self.now.len());
         }
     }
 
@@ -99,8 +100,8 @@ impl File {
                 (false, _) => old,
                 (true, 0) => old,
                 (true, 1) => new,
-                (true, 2) => [old, new, random.next() as u8][piece as usize],
-                (true, 3) => [old, new, random.next() as u8][random.below(3) as usize],
+                (true, 2) => [old, new, random.number() as u8][piece as usize],
+                (true, 3) => [old, new, random.number() as u8][random.below(3) as usize],
                 (true, _) => [old, new, 0][piece as usize],
             };
         }
@@ -227,7 +228,7 @@ impl Disk for SimDisk {
     fn write(&mut self, name: &str, at: u64, bytes: &[u8]) -> Result<()> {
         let mut inside = self.0.borrow_mut();
         let fails = inside.fails();
-        if fails && inside.calls % 3 == 0 {
+        if fails && inside.calls.is_multiple_of(3) {
             return Err(failure());
         }
         if !inside.names.contains_key(name) {
