@@ -2,7 +2,7 @@
 
 # 5. The same store on several computers
 
-The contract: [Nodes](../contracts/nodes.md), N1 to N12. The issue: [0005-nodes](../../issues/0005-nodes.md). What a page like this has to hold comes from [the start](../sources/README.md#start).
+The contract: [Nodes](../contracts/nodes.md), N1 to N12, with version 2 of N5. The issue: [0005-nodes](../../issues/0005-nodes.md). What a page like this has to hold comes from [the start](../sources/README.md#start).
 
 ## The brief
 
@@ -70,3 +70,11 @@ The orders of events in 3 can't be tried out one by one with the real program. A
 By the simulated person, 2026-12-30 04:30 UTC. The source: [nodes-yes](../sources/README.md#nodes-yes).
 
 "Yes, build it like this. My answers are in it, also the one about an address that nobody else can reach, and the criteria say what I mean."
+
+## Changed later: version 2 of N5
+
+By the simulated person, 2026-12-30 05:04 UTC. The source: [nodes-restart](../sources/README.md#nodes-restart).
+
+What was open: N5 promises an answer within 10 seconds also when all nodes start again, as long as their files have at most 1,000,000,000 bytes. The session that builds it measured that very many very small writes take longer to read: 13.5 seconds for 15,000,000 writes in 740,000,000 bytes.
+
+"(a). N5 gets the second limit, at most 5,000,000 writes. Beyond that a restart of all nodes at once may take longer. The files may grow for now, and I need no other kind of files for it."
