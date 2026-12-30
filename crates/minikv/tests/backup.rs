@@ -562,7 +562,7 @@ fn nobody_can_open_it_before_it_has_its_name() {
     assert_eq!(modes, BTreeSet::from([fs::metadata(dir).unwrap().mode() & 0o777]), "in the end it has the rights of the store");
 }
 
-// rule: S23 v1, N9 v4, S14 v1
+// rule: S23 v1, N9 v5, S14 v1
 #[test]
 fn from_the_folder_of_a_node() {
     let mut group = Group::started(1);

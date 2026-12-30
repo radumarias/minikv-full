@@ -178,7 +178,7 @@ fn the_time_goes_on_without_the_one_that_began_it() {
     assert_eq!(group.ask_all("get a").1, "none");
 }
 
-// rule: N14 v1, N9 v4
+// rule: N14 v1, N9 v5
 #[test]
 fn a_stopped_node_and_keys_that_end() {
     let mut group = Group::started(1);
@@ -597,7 +597,7 @@ fn who_reads_nothing_takes_little_room() {
     assert!(memory < 130_000, "{memory} kB for {} clients", many.len());
 }
 
-// rule: N9 v4, N13 v2
+// rule: N9 v5, N13 v2
 #[test]
 fn the_folder_belongs_to_the_node() {
     let mut group = Group::started(3);
@@ -630,7 +630,7 @@ fn the_folder_belongs_to_the_node() {
     assert_eq!(files(&dir).iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["minikv.node", "minikv.txt"]);
 }
 
-// rule: N9 v4, N3 v2
+// rule: N9 v5, N3 v2, S26 v1
 #[test]
 fn writes_of_which_nobody_is_sure() {
     let mut group = Group::started(3);
@@ -640,7 +640,7 @@ fn writes_of_which_nobody_is_sure() {
     (0..3).filter(|other| *other != n).for_each(|other| group.kill(other));
     assert_eq!(client.ask("put late 1").unwrap(), "retry");
     group.kill(n);
-    for (args, right) in [(vec!["get", "late"], ("", 1)), (vec!["get", "early"], ("1\n", 0)), (vec!["scan"], ("early\t1\n", 0))] {
+    for (args, right) in [(vec!["get", "late"], ("", 1)), (vec!["get", "early"], ("1\n", 0)), (vec!["scan"], ("early\t1\n", 0)), (vec!["count"], ("1\n", 0)), (vec!["count", "late"], ("0\n", 0))] {
         let args: Vec<&[u8]> = args.iter().map(|a| a.as_bytes()).collect();
         let out = command(&group.dir(n), &args).output().unwrap();
         assert_eq!((String::from_utf8(out.stdout).unwrap().as_str(), out.status.code().unwrap()), right);
@@ -650,7 +650,7 @@ fn writes_of_which_nobody_is_sure() {
 }
 
 /// Somebody looks at the folder in peace, and the node starts all the same.
-// rule: N9 v4, N10 v1
+// rule: N9 v5, N10 v1
 #[test]
 fn a_long_look_holds_up_no_node() {
     let mut group = Group::started(1);
@@ -669,7 +669,7 @@ fn a_long_look_holds_up_no_node() {
     assert!(out.stdout == right.as_bytes());
 }
 
-// rule: N9 v4
+// rule: N9 v5
 #[test]
 fn an_ordinary_store_is_no_node() {
     let group = Group::new(1);

@@ -59,7 +59,7 @@ fn step() -> impl Strategy<Value = Step> {
 proptest! {
     #![proptest_config(ProptestConfig { cases: 60, failure_persistence: None, ..ProptestConfig::default() })]
 
-    // rule: S3 v2, S4 v2, S5 v2, S6 v1, S13 v2, S16 v1, S17 v1
+    // rule: S3 v2, S4 v2, S5 v2, S6 v1, S13 v2, S16 v1, S17 v1, S26 v1
     #[test]
     fn loads_gets_and_scans(texts in prop::collection::vec((prop::collection::vec(line(), 0..30), any::<bool>()), 1..4), as_batch in prop::collection::vec(prop::collection::vec(line(), 0..5), 0..5), looked_up in key()) {
         let dir = tempfile::tempdir().unwrap();
@@ -71,6 +71,7 @@ proptest! {
             prop_assert_eq!(raw(dir.path(), &[b"scan"]), reference.scan());
             if !looked_up.contains(&0) {
                 prop_assert_eq!(raw(dir.path(), &[b"get", &looked_up]), reference.get(&looked_up));
+                prop_assert_eq!(raw(dir.path(), &[b"count", &looked_up]), reference.count(&looked_up));
             }
         }
         for lines in as_batch {
@@ -79,6 +80,7 @@ proptest! {
             prop_assert_eq!(raw(dir.path(), &[b"scan"]), reference.scan());
             if !looked_up.contains(&0) {
                 prop_assert_eq!(raw(dir.path(), &[b"get", &looked_up]), reference.get(&looked_up));
+                prop_assert_eq!(raw(dir.path(), &[b"count", &looked_up]), reference.count(&looked_up));
             }
         }
     }

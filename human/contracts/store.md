@@ -2,11 +2,11 @@
 
 # Store
 
-Page version 8. Part of the [contracts](CONTRACTS.md). Builds on nothing.
+Page version 9. Part of the [contracts](CONTRACTS.md). Builds on nothing.
 
 ## 1. Goal
 
-Keeps keys and values on the disk for somebody's own scripts. What was answered with `ok` is there, whatever happens to the program or the power. A damaged file is told, and never answered from. A value can be stored for some time only, and then it is gone by itself. Several changes can be made at once, all of them or none. A value can be replaced only if it is still the one that somebody expects. What was replaced or deleted doesn't fill the disk. A damaged store can be made to work again, with every write up to the first one that can't be read any more. A copy of a store can be made at any time.
+Keeps keys and values on the disk for somebody's own scripts. What was answered with `ok` is there, whatever happens to the program or the power. A damaged file is told, and never answered from. A value can be stored for some time only, and then it is gone by itself. Several changes can be made at once, all of them or none. A value can be replaced only if it is still the one that somebody expects. What was replaced or deleted doesn't fill the disk. A damaged store can be made to work again, with every write up to the first one that can't be read any more. A copy of a store can be made at any time. How many keys there are, or how many begin alike, can be asked without printing them.
 
 ## 2. Models and calls
 
@@ -137,6 +137,8 @@ classDiagram
 | `minikv <dir> del K` | `ok N`, also if the key was missing. Exit code 0 | `minikv shop del milk` prints `ok 2` |
 | `minikv <dir> get K` | the value and a line break, exit code 0. Nothing and exit code 1 if there is no such key | `minikv shop get milk` prints `2` |
 | `minikv <dir> scan` | for each key a line with the key, a tab and the value, sorted by the bytes of the keys. Exit code 0 | `bread`, tab, `3`, then `milk`, tab, `2` |
+| `minikv <dir> count` | how many keys there are, and a line break. Exit code 0, also if there are none | with `milk`, `milkshake` and `eggs` in the store `minikv shop count` prints `3` |
+| `minikv <dir> count PREFIX` | how many keys begin with PREFIX, byte by byte, and a line break. Exit code 0, also if there are none | `minikv shop count milk` prints `2` then, and `minikv shop count tea` prints `0` |
 | `minikv <dir> compact` | `ok N` with the number of the last write. Exit code 0 | `minikv shop compact` after five writes prints `ok 5` |
 | `minikv <dir> repair` | `ok N` once a damaged store works again. N is the last write that it kept. Exit code 0. Nothing, and exit code 3, if it can't bring back any moment for sure. It says on stderr what is lost. In a store without damage `ok N` with the number of the last write, and nothing on stderr | ten `put`, and then the seventh is damaged on the disk: `minikv shop repair` prints `ok 6` |
 | `minikv <dir> backup FOLDER` | `ok N` once FOLDER is a whole and safe copy of the store. N is the last write in it. Exit code 0. Nothing, and exit code 3, if FOLDER is there already or anything goes wrong | after ten writes `minikv shop backup /mnt/usb/monday` prints `ok 10`, and `minikv /mnt/usb/monday get milk` prints what `shop` has |
@@ -191,6 +193,9 @@ classDiagram
   *Depends on:* [S1 v3](#s1), [S7 v2](#s7), [S11 v2](#s11), [S12 v2](#s12)
 * <a id="s25"></a>**S25 v1 Nobody else can read the copy.** Who can't read the files of the store in `<dir>` can't read those of the copy either, as far as that goes by the rights of files and folders for their owner, their group and all others. That holds for `.unfinished` too, at every moment. Whoever makes the copy can read and write it. Beyond that nobody has more rights in it than in a new store that the same user makes. If the disk with FOLDER knows no such rights, the copy is made all the same.
   *Depends on:* [S24 v1](#s24)
+* <a id="s26"></a>**S26 v1 Count says how many.** `minikv <dir> count` prints how many keys there are: as many as `scan` would show at the same moment. `minikv <dir> count PREFIX` prints how many of these begin with PREFIX, byte by byte, so capital and small letters are different, and no character stands for others. The key PREFIX itself is one of them. The answer is the number in digits, without zeros in front, and a line break, and the exit code is 0, also if the number is 0. An empty PREFIX counts all keys, and one that is longer than any key can be counts none. Two or more arguments behind `count` are typed wrong ([S7](#s7)).
+  Everything that these rules say of `scan` holds for `count`, too: it goes by one moment, it doesn't count keys whose time is over ([S14](#s14)), it changes nothing, and a folder that isn't there or has no store in it has 0 keys ([S8](#s8)). It holds up nobody that waits for its turn for longer than a `scan` does ([S9](#s9)), and takes no longer ([S10](#s10)). If the store is damaged, it ends with exit code 3 and without a number exactly when `scan` ends with 3 because of the damage ([S11](#s11)), also if the damaged place belongs to a key that it wouldn't count. Where `scan` still answers, because the rest of the file makes up for the damage, `count` does, too.
+  *Depends on:* [S4 v2](#s4), [S7 v2](#s7), [S8 v1](#s8), [S9 v1](#s9), [S10 v1](#s10), [S11 v2](#s11), [S14 v1](#s14)
 
 ## 4. Constraints
 
@@ -216,6 +221,7 @@ classDiagram
 * A write is added at the end of `minikv.data`. If the file would get too big by that ([S18](#s18)), the command makes a new file instead, as `compact` does, with everything that is there after the write. So a store never grows because of commands that are killed while they tidy. When a command has ended, nothing goes on. A key that has ended still takes its room until then, and since only writes tidy, a store that nobody writes to stays as big as it is. `compact` is still there and makes the files as small as they can be.
 * Tidying needs room for the new file beside the old one, and takes about as long as a `compact`. Before it comes again, about as many bytes have to be written, replaced or deleted as the new file has, and 2,000,000 more. [S10](#s10) holds for a command that tidies too. With a much bigger store such a write takes a second or two, and with a very big one it may be more. Other programs wait for it as for every write.
 * Everything in the folder with `.unfinished` is written and safe before it gets the name FOLDER in one step. Until then only the user who makes the copy can open it. It needs as much room as the store has after a `compact`, on the disk with FOLDER.
+* A `count` reads and checks the whole file, like every command, and prints only the number. Nothing in the files is new for it.
 * A `backup` doesn't make the folders above FOLDER. If they are missing, the disk is perhaps not there, and the copy would end up on another one.
 * The rights go by those of `<dir>`, of all folders above it, and of the file with the data. For a group they count only if it is the same one for the copy. Lists of rights for single users (ACL) are not looked at and not copied.
 * A `backup` copies only the store. Other files in `<dir>` are not in the copy, also not what `repair` has put aside. It checks every byte that it copies, as `get` does.
@@ -225,7 +231,7 @@ classDiagram
 * If an answer can't be written to stdout, because the reader has gone or a disk is full, the program stops with exit code 3. `load` carries out no further lines then. A `batch` whose `ok` can't be written has been carried out. If a `batch` has a wrong line and there is trouble with the store as well, the exit code may be 2 or 3. If stdout was closed before the start (`>&-`), nobody wants to see the answers: everything goes on as usual, with the usual exit codes.
 * What a **Disk** promises, and all the store may rely on: after a loss of power, everything is there that was written before the last `sync` of that file that went well. Bytes that were written or cut off after it may be old, new or anything else, each on its own, and the file may have any length between. After a `sync` that failed, a later one doesn't make up for it: bytes from before the failure have to be written again. A new, renamed or removed name may be back to what it was at the last `sync_folder` that went well, but never names half of a file. A `sync_folder` that goes well makes all names safe, also after one that failed.
 * After `Io` from `write`, `write_timed`, `write_batch`, `swap`, `compact` or `refresh`, this `Store` refuses everything else but `get`, `keys` and `number`. A new `open` goes on.
-* There is no flag to switch this off. The files get small by themselves from now on, because the user asked for just that, and every version since the first can go on with a tidied file as [S15](#s15) says. For `batch`, `swap`, `repair` and `backup` the command is the switch: who doesn't use it gets the same answers as before. The store was the first version, and nothing existed that it could break. For keys that end, the word `ttl` is the switch: who doesn't use it gets the same answers as before, but for lines of a `load` whose value ends with ` ttl ` and digits.
+* There is no flag to switch this off. The files get small by themselves from now on, because the user asked for just that, and every version since the first can go on with a tidied file as [S15](#s15) says. For `batch`, `swap`, `repair`, `backup` and `count` the command is the switch: who doesn't use it gets the same answers as before. The store was the first version, and nothing existed that it could break. For keys that end, the word `ttl` is the switch: who doesn't use it gets the same answers as before, but for lines of a `load` whose value ends with ` ttl ` and digits.
 * The layout of `minikv.data` has a version in it. A later program can read these files, or says that it can't.
 * A `put` with `ttl` is a new kind of record, and all else in the layout stays. The first version doesn't know that kind: it says that the file is damaged, with exit code 3, and changes nothing. Only a first such `put` that was cut short before its `ok` can go unnoticed there, and is dropped then by the next write of that version. After all such keys have ended or were replaced or deleted, a `compact` by this version makes a file that the first one reads again.
 * The records of a `batch` say that they belong together, all but the last one. The versions without `batch` don't know such records: they say that the file is damaged, with exit code 3, and change nothing. A `batch` that was cut short before its `ok` can go unnoticed there, but is never there by halves. After a `compact` by this version nothing of that is left in the file. A `batch` with one line leaves the same as a single `put` or `del`.
@@ -241,10 +247,11 @@ classDiagram
 
 * Getting back single writes from behind the first damaged one, or values out of a store that `repair` refuses. The damaged file is still there for somebody who wants to look into it.
 * Repairing a file that the disk can't read any more at all. `repair` ends with exit code 3 then, like every command.
-* Telling how a store was damaged, or how many writes `repair` left out. It prints only the number of the last one that it kept.
-* A `repair` or `backup` in a line of a `load` or a `batch`. Such a line is wrong, as before.
+* Telling how a store was damaged. Which writes are lost, `repair` says on stderr only as far as that can still be seen ([S21](#s21)).
+* A `repair`, `backup` or `count` in a line of a `load` or a `batch`. Such a line is wrong, as before.
 * Putting a copy back in the place of a store. A copy is a store: whoever wants it back moves or copies the folder.
 * Bringing an older copy up to date, or a copy of a part of the store. Each `backup` makes a whole new one.
+* Counting by anything else than the beginning of the key: by its end, by a pattern or by the value.
 * Noticing that somebody put an older copy of the files back, or removed all of them.
 * A value that never got its `ok`, but was shown by `get` after its command was killed: it can still vanish if the disk then refuses a `sync` and after that the power goes. What got its `ok` can't.
 * Keeping values secret, or safe from somebody who changes them and their checksums on purpose.

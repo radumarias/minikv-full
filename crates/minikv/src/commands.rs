@@ -12,8 +12,8 @@ use std::io::{self, BufWriter, Read, Write as Output};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-const USAGE: &str = "type it like this: minikv <dir> put K V [ttl SECONDS] | swap K OLD NEW | del K | get K | scan | compact | repair | backup FOLDER | load | batch | node ID ADDR,ADDR,...
-K has 1 to 1024 bytes, V, OLD and NEW have 0 to 1,000,000 bytes, SECONDS is a whole number from 1 to 1000000000, and `load` reads lines like `put K V`, `put K V ttl SECONDS`, `del K` and `compact`. `batch` reads the same but `compact`, and carries out all of them or none. `repair` brings a damaged store back to the last write before the damage. `backup` makes FOLDER, a copy of the store. `node` runs one node of a group: \
+const USAGE: &str = "type it like this: minikv <dir> put K V [ttl SECONDS] | swap K OLD NEW | del K | get K | scan | count [PREFIX] | compact | repair | backup FOLDER | load | batch | node ID ADDR,ADDR,...
+K has 1 to 1024 bytes, V, OLD and NEW have 0 to 1,000,000 bytes, SECONDS is a whole number from 1 to 1000000000, and `load` reads lines like `put K V`, `put K V ttl SECONDS`, `del K` and `compact`. `batch` reads the same but `compact`, and carries out all of them or none. `repair` brings a damaged store back to the last write before the damage. `backup` makes FOLDER, a copy of the store. `count` prints how many keys there are, or how many begin with PREFIX. `node` runs one node of a group: \
 each ADDR is host:port, there are at most 7, and ID is the place of this node in the list, counted from 0";
 
 /// A batch with more lines or more bytes is refused, so that a mistake in a script can't fill the memory.
@@ -65,12 +65,20 @@ struct Swap {
     new: Vec<u8>,
 }
 
+/// What changes nothing.
+#[derive(Debug)]
+enum Question {
+    Get(Vec<u8>),
+    Scan,
+    /// What the keys have to begin with.
+    Count(Vec<u8>),
+}
+
 #[derive(Debug)]
 enum Command {
     Write(Write),
     Swap(Swap),
-    Get(Vec<u8>),
-    Scan,
+    Look(Question),
     Compact,
     Repair,
     Backup(PathBuf),
@@ -98,7 +106,8 @@ fn command(words: &[&[u8]]) -> Option<Command> {
     Some(match words {
         [b"put" | b"del", ..] => Command::Write(simple_write(words)?),
         [b"swap", key, old, new] => Command::Swap(Swap { key: key.to_vec(), old: old.to_vec(), new: new.to_vec() }),
-        [b"get", key] => Command::Get(key.to_vec()),
+        [b"get", key] => Command::Look(Question::Get(key.to_vec())),
+        [b"count", prefix] => Command::Look(Question::Count(prefix.to_vec())),
         [b"backup", to] => Command::Backup(PathBuf::from(OsStr::from_bytes(to))),
         [b"node", id, list] => Command::Node(which_node(id, list)),
         [word] => return one_word(word),
@@ -108,7 +117,8 @@ fn command(words: &[&[u8]]) -> Option<Command> {
 
 fn one_word(word: &[u8]) -> Option<Command> {
     Some(match word {
-        b"scan" => Command::Scan,
+        b"scan" => Command::Look(Question::Scan),
+        b"count" => Command::Look(Question::Count(vec![])),
         b"compact" => Command::Compact,
         b"repair" => Command::Repair,
         b"load" => Command::Load,
@@ -131,7 +141,7 @@ fn check_command(command: &Command) -> Result<(), Stop> {
     match command {
         Command::Write(what) => Ok(check_write(what)?),
         Command::Swap(Swap { key, old, new }) => Ok(check_key(key).and_then(|()| check_value(old)).and_then(|()| check_value(new))?),
-        Command::Get(key) => Ok(check_key(key)?),
+        Command::Look(Question::Get(key)) => Ok(check_key(key)?),
         Command::Backup(to) if to.as_os_str().is_empty() => Err(Stop::Typed(format!("the name of the folder for the copy is empty\n{USAGE}"))),
         Command::Node(Err(what)) => Err(Stop::Typed(format!("{what}\n{USAGE}"))),
         _ => Ok(()),
@@ -175,8 +185,7 @@ pub(crate) fn run(args: &[Vec<u8>], input: impl Read, out: impl Output) -> Resul
 
 fn carry_out_command(dir: &Path, command: Command, input: impl Read, out: &mut impl Output) -> Result<u8, Stop> {
     match command {
-        Command::Get(key) => get(dir, &key, out),
-        Command::Scan => scan(dir, out),
+        Command::Look(question) => reply(dir, question, out),
         Command::Load => load(dir, input, out),
         Command::Write(what) => write(dir, out, |store| store.write_timed(&[what])),
         Command::Swap(what) => swap(dir, &what, out),
@@ -191,7 +200,15 @@ fn carry_out_command(dir: &Path, command: Command, input: impl Read, out: &mut i
     }
 }
 
-/// What `get` and `scan` look at.
+fn reply(dir: &Path, question: Question, out: &mut impl Output) -> Result<u8, Stop> {
+    match question {
+        Question::Get(key) => get(dir, &key, out),
+        Question::Scan => scan(dir, out),
+        Question::Count(prefix) => count(dir, &prefix, out),
+    }
+}
+
+/// What `get`, `scan` and `count` look at.
 enum Seen {
     Store(Box<Store<Folder>>),
     Node(Box<Known<Folder>>),
@@ -212,7 +229,7 @@ impl Seen {
         }
     }
 
-    // rule: S23 v1, N9 v4
+    // rule: S23 v1, N9 v5
     fn backup(&self, to: Folder) -> Result<u64, Error> {
         match self {
             Seen::Store(store) => store.backup(to),
@@ -230,7 +247,7 @@ impl Seen {
 }
 
 /// What a node that was stopped knows. The folder is locked.
-// rule: N9 v4
+// rule: N9 v5
 fn look_at_node(dir: &Path) -> Result<Seen, Stop> {
     // Only as long as it reads. Afterwards everything that it still needs is in a file that is open.
     let _held = match hold(dir, false) {
@@ -248,7 +265,7 @@ fn look_at_node(dir: &Path) -> Result<Seen, Stop> {
 }
 
 /// A folder that belongs to a node is no store for anybody else. The folder is locked.
-// rule: N9 v4
+// rule: N9 v5
 fn to_write(dir: &Path) -> Result<Folder, Stop> {
     if is_of_node(dir) {
         let what = format!("the folder {} belongs to a node, and only the node writes there", dir.display());
@@ -285,6 +302,14 @@ fn get(dir: &Path, key: &[u8], out: &mut impl Output) -> Result<u8, Stop> {
     let Some(store) = look(dir)? else { return Ok(1) };
     let Some(value) = store.get(key)? else { return Ok(1) };
     out.write_all(&value).and_then(|()| out.write_all(b"\n")).map_err(Stop::Answer)?;
+    Ok(0)
+}
+
+// rule: S26 v1, S8 v1
+fn count(dir: &Path, prefix: &[u8], out: &mut impl Output) -> Result<u8, Stop> {
+    let keys = look(dir)?.map(|store| store.keys()).unwrap_or_default();
+    let count = keys.iter().filter(|key| key.starts_with(prefix)).count();
+    writeln!(out, "{count}").map_err(Stop::Answer)?;
     Ok(0)
 }
 

@@ -72,6 +72,12 @@ impl Reference {
         (lines.collect::<Vec<_>>().concat(), 0)
     }
 
+    // rule: S26 v1
+    pub fn count(&self, prefix: &[u8]) -> Answer {
+        let n = self.sorted().iter().filter(|(k, _)| k.len() >= prefix.len() && k.iter().zip(prefix).all(|(a, b)| a == b)).count();
+        (format!("{n}\n").into_bytes(), 0)
+    }
+
     /// Carries out the text that `load` gets on stdin.
     pub fn load(&mut self, text: &[u8]) -> Answer {
         let mut out = vec![];
