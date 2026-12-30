@@ -72,8 +72,8 @@ pub struct Node<D: Disk> {
     asks_at: u64,
     /// When it looks at its files again.
     checks_at: u64,
-    /// When it was last part of a group that worked. Nothing if it wasn't since it started.
-    worked: Option<u64>,
+    /// It was part of a group that worked, since it started.
+    worked: bool,
     waiting: Waiting,
     input: Vec<In>,
     output: Vec<Out>,
@@ -108,7 +108,7 @@ impl<D: Disk> Node<D> {
             stands_at: 0,
             asks_at: 0,
             checks_at: 0,
-            worked: None,
+            worked: false,
             waiting: Waiting::default(),
             input: vec![],
             output: vec![],
@@ -207,7 +207,7 @@ impl<D: Disk> Node<D> {
             // What is safe here is decided, too.
             self.journal.decided = self.journal.last();
         }
-        self.journal.save(self.worked.is_none() && self.journal.decided > 0)
+        self.journal.save(!self.worked && self.journal.decided > 0)
     }
 
     fn count(&self) -> usize {

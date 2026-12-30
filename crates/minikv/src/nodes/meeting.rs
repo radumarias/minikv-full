@@ -159,7 +159,7 @@ impl<D: Disk> Node<D> {
     // rule: N7 v1, N12 v1
     pub(super) fn check_histories(&self) -> Result<(), Error> {
         let strangers = self.strangers();
-        let is_new = self.worked.is_none() && self.is_past(self.started, ALONE);
+        let is_new = !self.worked && self.is_past(self.started, ALONE);
         let has_worked = |n: &usize| self.peers[*n].said.is_some_and(|s| s.worked);
         let is_friend = |p: &Peer| p.is_friend() && !self.is_past(p.there, THERE);
         let is_left = is_new && strangers.iter().any(has_worked) && !self.peers.iter().any(is_friend);
@@ -238,7 +238,7 @@ there. The files of this node stay as they are";
                 pass: peer.pass,
                 joined: state.joined,
                 met: state.met,
-                worked: self.worked.is_some(),
+                worked: self.worked,
                 term: state.term,
                 promised: self.journal.promised(),
                 decided: self.journal.mark(self.journal.decided),

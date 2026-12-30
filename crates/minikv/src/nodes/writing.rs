@@ -21,7 +21,7 @@ impl<D: Disk> Node<D> {
     // rule: N2 v1
     pub(super) fn begin_to_lead(&mut self) {
         self.role = Role::Leads;
-        self.worked = Some(self.now);
+        self.worked = true;
         let next = self.journal.last() + 1;
         for n in self.others() {
             let peer = &mut self.peers[n];
@@ -44,8 +44,6 @@ impl<D: Disk> Node<D> {
         let there = self.others().filter(|n| !self.is_past(self.peers[*n].heard, LONELY)).count();
         if there + 1 < self.most() {
             self.follow();
-        } else {
-            self.worked = Some(self.now);
         }
     }
 
@@ -141,7 +139,7 @@ impl<D: Disk> Node<D> {
         if is_other {
             return self.finds_another_history(from);
         }
-        self.worked = Some(self.now);
+        self.worked = true;
         if yes {
             self.journal.decided = known.max(decided.min(place));
         }
