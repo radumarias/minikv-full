@@ -385,6 +385,90 @@ fn trouble_at_every_call() {
     assert!(hit > 700, "only {hit} times something happened");
 }
 
+/// Whatever has the next name already, `repair` takes the next one that is free.
+// rule: S22 v1
+#[test]
+fn names_that_are_taken() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let dir = tempdir().unwrap();
+    let dir = dir.path();
+    ten(dir);
+    let aside = |n: u32| dir.join(format!("minikv.damaged-{n}"));
+    std::fs::create_dir(aside(1)).unwrap();
+    symlink("nowhere", aside(2)).unwrap();
+    std::fs::write(aside(3), "mine").unwrap();
+    std::fs::set_permissions(aside(3), PermissionsExt::from_mode(0o444)).unwrap();
+    change(dir, "value-9-value");
+    let damaged = std::fs::read(dir.join(DATA)).unwrap();
+    // Whoever may read every file isn't stopped by `chmod`, so somebody else says it, if there is somebody else.
+    std::fs::set_permissions(dir, PermissionsExt::from_mode(0o777)).unwrap();
+    for name in [DATA, "minikv.txt"] {
+        std::fs::set_permissions(dir.join(name), PermissionsExt::from_mode(0o666)).unwrap();
+    }
+    let program = dir.join("program");
+    std::fs::copy(EXE, &program).unwrap();
+    let mut other = std::process::Command::new(&program);
+    other.arg(dir).arg("repair");
+    if std::fs::metadata("/proc/self").is_ok_and(|me| std::os::unix::fs::MetadataExt::uid(&me) == 0) {
+        std::os::unix::process::CommandExt::uid(&mut other, 65534);
+    }
+    assert_eq!(answer_with_words(other.output().unwrap()), ("ok 8\n".into(), 0));
+    assert_eq!(std::fs::read(aside(4)).unwrap(), damaged);
+    assert_eq!(std::fs::read(aside(3)).unwrap(), b"mine");
+}
+
+fn answer_with_words(out: std::process::Output) -> (String, i32) {
+    let said = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(said.lines().count(), 1, "{said}");
+    (String::from_utf8(out.stdout).unwrap(), out.status.code().unwrap())
+}
+
+/// The second name comes last, so a repair that is killed while it writes the new file leaves the damaged file with one name.
+/// Otherwise whoever then puts a good copy into `minikv.data` would write into both.
+// rule: S22 v1
+#[test]
+fn the_second_name_comes_last() {
+    let mut lived = Lived::default();
+    (1..=5).for_each(|n| lived.put(&format!("key{n}"), "value"));
+    let mut damaged = lived.bytes();
+    *damaged.last_mut().unwrap() ^= 1;
+    let fresh = || {
+        let disk = copy(&lived.disk);
+        disk.damage(DATA, Some(damaged.clone()));
+        disk
+    };
+    let whole = fresh();
+    let before = whole.calls();
+    Store::repair(whole.clone()).unwrap();
+    let mut with_both = 0;
+    for call in 1..=whole.calls() - before {
+        let disk = fresh();
+        disk.fail_at(disk.calls() + call, Fault::Killed);
+        let _ = Store::repair(disk.clone());
+        with_both += u32::from(disk.bytes("minikv.damaged-1").is_some() && disk.bytes(DATA).unwrap() == damaged);
+    }
+    assert_eq!(with_both, 2, "only while the name is made safe, and before the new file gets its own");
+}
+
+/// A copy that the user made already is as good as a second name, once it is safe.
+// rule: S22 v1
+#[test]
+fn a_copy_that_is_there_already() {
+    let mut lived = Lived::default();
+    (1..=5).for_each(|n| lived.put(&format!("key{n}"), "value"));
+    let mut damaged = lived.bytes();
+    *damaged.last_mut().unwrap() ^= 1;
+    lived.disk.damage(DATA, Some(damaged.clone()));
+    for seed in 0..20 {
+        let mut disk = copy(&lived.disk);
+        disk.write("minikv.damaged-1", 0, &damaged).unwrap();
+        assert_eq!(Store::repair(disk.clone()).unwrap().0.number(), 4);
+        disk.lose_power(&mut Random::new(seed));
+        assert_eq!(disk.bytes("minikv.damaged-1").as_ref(), Some(&damaged));
+        assert_eq!(disk.bytes("minikv.damaged-2"), None);
+    }
+}
+
 /// The bytes that did the damage may not be safe yet themselves.
 // rule: S22 v1
 #[test]
