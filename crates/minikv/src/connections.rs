@@ -388,6 +388,7 @@ fn write_answers(client: &Client, answers: &Receiver<Answer>) -> io::Result<()> 
 mod tests {
     use super::*;
     use crate::lines::parse;
+    use testkit::Random;
 
     // rule: N8 v1
     #[test]
@@ -436,7 +437,8 @@ mod tests {
             lines.push(line(1_000_000, &format!(" ttl {zeros}{end}")));
             lines.push(format!("put a 1 ttl {}{end}", "0".repeat(LONGEST - 13)));
         }
-        lines.push(format!("del a ttl {zeros}60"));
+        lines.extend(["del a ttl", "put a ttl", "put ttl", "put a 1 ttl", "xput a 1 ttl"].map(|begin| format!("{begin} {zeros}60")));
+        lines.extend([999_996, 999_997].map(|n| format!("put a ttl {}", "0".repeat(n))));
         let mut right = 0;
         for piece in [1 << 16, 999, 1 << 21] {
             for line in &lines {
@@ -457,6 +459,65 @@ mod tests {
             }
         }
         assert!(right > 60, "only {right} lines were right");
+    }
+
+    /// A line at random, most often about as long as lines may be. It has the words and the signs on which it depends what it means.
+    fn random_line(random: &mut Random) -> Vec<u8> {
+        let begins = ["swap ", "del ", "get ", "putt ", ""];
+        let mut line = begins.get(random.below(14) as usize).unwrap_or(&"put ").as_bytes().to_vec();
+        line.extend(match random.below(6) {
+            0 => vec![b'k'; 1023 + random.below(3) as usize],
+            1 => b"ttl".to_vec(),
+            2 => b"0".to_vec(),
+            3 => vec![],
+            _ => b"a".to_vec(),
+        });
+        for _ in 0..random.below(9) {
+            let room = [LONGEST, 1_000_000, 1_000_000 + line.len(), LONGEST + 40_000, LONGEST_SWAP][random.below(5) as usize];
+            let many = (room + 12).saturating_sub(line.len() + random.below(24) as usize);
+            match random.below(12) {
+                0 | 1 => line.extend(vec![b'0'; many]),
+                2 => line.extend(vec![b'v'; many]),
+                3 => line.extend(vec![b'0'; random.below(20) as usize]),
+                n => line.extend([" ttl ", " ttl ", " ttl ", " ", "ttl", "5", "1000000000", "v"][n as usize - 4].as_bytes()),
+            }
+        }
+        line
+    }
+
+    /// The same for lines that nobody thought of.
+    // rule: N4 v3, N13 v2, S7 v2, N8 v1
+    #[test]
+    fn random_lines_mean_the_same_as_in_a_load() {
+        let count = std::env::var("LINES").map_or(3000, |n| n.parse().unwrap());
+        let (mut right, mut shorter, mut wrong) = (0, 0, 0);
+        for seed in 0..count {
+            let mut random = Random::new(seed);
+            let line = random_line(&mut random);
+            let piece = [1 << 16, 100 + random.below(3000) as usize, 1 << 22][random.below(3) as usize];
+            let text = [&line[..], b"\nb\n"].concat();
+            let mut input = BufReader::with_capacity(piece, &text[..]);
+            let what = next_line(&mut input, || {}).unwrap().unwrap();
+            assert_eq!(next_line(&mut input, || {}).unwrap(), Some(Line::Whole(b"b".to_vec())), "seed {seed}");
+            let about = || format!("seed {seed}, {} bytes, `{}`", line.len(), String::from_utf8_lossy(&line[..line.len().min(30)]));
+            let meant = parse(&line).ok();
+            match what {
+                Line::TooLong => {
+                    let most = if line.starts_with(b"swap ") { LONGEST_SWAP } else { LONGEST };
+                    assert!(meant.is_none() && line.len() > most, "it isn't too long: {}", about());
+                    wrong += 1;
+                }
+                Line::Whole(kept) => {
+                    assert!(parse(&kept).ok() == meant, "it is taken for something else: {}", about());
+                    assert!(kept == line || line.starts_with(b"put ") && line.len() > LONGEST, "it isn't as it was: {}", about());
+                    assert!(kept.len() <= LONGEST_SWAP.max(LONGEST + piece), "{} bytes were kept: {}", kept.len(), about());
+                    shorter += usize::from(kept != line && meant.is_some());
+                    right += usize::from(meant.is_some());
+                }
+            }
+        }
+        println!("{right} right lines, {shorter} of them with fewer zeros, and {wrong} that are too long");
+        assert!(right * 10 > count as usize && shorter * 100 > count as usize && wrong * 10 > count as usize);
     }
 
     // rule: N8 v1, S7 v2

@@ -316,11 +316,17 @@ fn the_longest_lines_with_a_time() {
     assert_eq!(client.ask("get a").unwrap(), "value 1");
     let over = [" ttl 60s", " ttl 1000000001", " ttl 0", " ttl ", " ttl 6 0", " ttl 60 ttl 60"].map(|end| line(1_000_000, end));
     let odd = ["", "1000000001", "60s", " 60", "6 0"].map(|end| format!("put a 2 ttl {zeros}{end}"));
-    for wrong in over.into_iter().chain(odd).chain([line(1_000_001, " ttl 60"), format!("del a ttl {zeros}5"), format!("get a ttl {zeros}5")]) {
+    for wrong in over.into_iter().chain(odd).chain([line(1_000_001, " ttl 60"), format!("del a ttl {zeros}5"), format!("get a ttl {zeros}5")])
+        .chain([format!("put a ttl {zeros}5"), format!("put ttl {zeros}5"), format!("put a 2 ttl{zeros}5"), format!("put {zeros} ttl {zeros}5")])
+    {
         let answer = client.ask(&wrong).unwrap();
         assert!(answer.starts_with("error "), "a line that ends with {:?} gave {answer}", &wrong[wrong.len() - 12..]);
     }
     assert_eq!(client.ask("get a").unwrap(), "value 1", "a wrong line was carried out");
+    assert_eq!(client.ask("get ttl").unwrap(), "none", "a wrong line was carried out");
+    // Here `ttl` is the beginning of a value, however many zeros follow.
+    number(&client.ask(&format!("put b ttl {}5", &zeros[..999_995])).unwrap());
+    assert_eq!(client.ask("get b").unwrap().len(), 1_000_006);
     // Zeros without an end aren't kept.
     let before = group.memory(leader);
     client.send(b"put a 3 ttl ");
