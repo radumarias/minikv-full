@@ -15,7 +15,7 @@ After: `minikv <dir> node ID ADDR,ADDR,...` runs one node of a group of up to 7.
 **What the first review found.** A write with its `ok` could vanish without a word if the group began again without those that had it (N7), and one node with an older history could end good ones that were waiting for others (N5). Both are fixed:
 
 * An `ok` waits until the disks of more than half know that the write is decided. Before, only the write itself had to be there, and a node that came back couldn't tell such a write from one that never counted. The review found this for the first moments of a group. New random stories (`two_histories.rs`), in which groups begin twice, found it later in the life of a group too, so it is solved for every write.
-* A node that lacks something that this one knows to be decided can't lead this one. So nothing of an unfinished new beginning changes the files of a node that comes back.
+* A node that lacks something that this one knows to be decided can't lead this one. So a node that comes back nearly always leaves its files as they were. The second review found the exception: if it comes back in the seconds in which the others begin anew and nothing is decided yet, it can note a higher term before it ends. No write is touched by that.
 * A node ends only if more than half have another history, or if it is alone with somebody from a group that has worked.
 
 These stories fail on the first build and pass now. Four smaller findings are done too: a long `scan` doesn't hold up the start of a node any more, clients that read nothing take a third of the memory, another node takes no client's place, and the texts about the model are right.
