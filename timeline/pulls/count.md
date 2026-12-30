@@ -10,7 +10,7 @@ After: `minikv <dir> count` prints how many there are, and `minikv <dir> count P
 
 **How it was tried out.** Against `scan`: with a byte changed at every place behind the two pages and at some in them, and with the file cut at many lengths, both end with 3 or both answer, and then the number is right. Against the simple version in `crates/reference` with random keys. While others put and delete ten keys at once, nobody ever counts some of the ten.
 
-**What it costs.** Nothing for who doesn't use it. It takes as long as reading the file, and a `scan` takes a bit longer.
+**What it costs.** Nothing for who doesn't use it. With 100,000 keys it takes about 0.06 seconds here, and a `scan` twice as long.
 
 **Undo:** the command is the switch. Nothing in the files is new.
 
