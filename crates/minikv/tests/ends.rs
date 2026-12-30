@@ -177,15 +177,19 @@ fn the_time_is_as_safe_as_the_value() {
     }
 }
 
-const OLD_FILES: [(&str, &[u8]); 2] =
-    [("minikv.data", include_bytes!("old/minikv.data")), ("minikv.txt", include_bytes!("old/minikv.txt"))];
+/// The files of a store that the version before wrote. The first one is here as digits, 32 bytes on each line.
+fn old_files() -> [(&'static str, Vec<u8>); 2] {
+    let digits: Vec<u8> = include_str!("old/minikv.data.hex").bytes().filter(u8::is_ascii_hexdigit).collect();
+    let byte = |two: &[u8]| u8::from_str_radix(std::str::from_utf8(two).unwrap(), 16).unwrap();
+    [("minikv.data", digits.chunks(2).map(byte).collect()), ("minikv.txt", include_bytes!("old/minikv.txt").to_vec())]
+}
 const OLD_SCAN: &str = "bread\t3 ttl 5\neggs\t6 ttl 1000\nempty\t\nmilk\t4\n";
 
 // rule: S15 v1
 #[test]
 fn a_store_of_the_version_before() {
     let dir = tempdir().unwrap();
-    for (name, bytes) in OLD_FILES {
+    for (name, bytes) in old_files() {
         std::fs::write(dir.path().join(name), bytes).unwrap();
     }
     assert_eq!(say(dir.path(), "scan"), (OLD_SCAN.into(), 0));
@@ -195,7 +199,7 @@ fn a_store_of_the_version_before() {
     assert_eq!(say(dir.path(), "compact"), ("ok 10\n".into(), 0));
     assert_eq!(say(dir.path(), "scan"), (OLD_SCAN.replace("empty\t\n", "").replace("milk\t4\n", "milk\t4\nnew\t1\n"), 0));
     let disk = SimDisk::default();
-    OLD_FILES.iter().for_each(|(name, bytes)| disk.damage(name, Some(bytes.to_vec())));
+    old_files().into_iter().for_each(|(name, bytes)| disk.damage(name, Some(bytes)));
     disk.wait(u64::MAX / 4);
     assert_eq!(shown(&disk), "bread=3 ttl 5 eggs=6 ttl 1000 empty= milk=4", "none of its keys ends");
 }
@@ -212,7 +216,7 @@ fn without_a_time_the_files_are_the_same_as_before() {
     }
     Store::open(disk.clone()).unwrap().compact().unwrap();
     step(&[put("milk", "4"), put("eggs", "6 ttl 1000"), del("nothing"), put("empty", "")]);
-    for (name, bytes) in OLD_FILES {
+    for (name, bytes) in old_files() {
         assert!(disk.bytes(name).unwrap() == bytes, "{name}");
     }
     // Once the last key with a time is gone, a compact leaves no trace of it.

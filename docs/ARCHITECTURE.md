@@ -33,7 +33,7 @@ It takes what stdin has, at most about 1 MB at once, and carries out all whole l
 
 ## A key that ends
 
-The moment of the end stands in the record of the `put`, so it is written, checked and copied together with the value. Nothing happens on the disk when it comes. The store looks at the clock (`Disk::now`) when it is opened, in `refresh`, `compact` and after a write, and takes what has ended out of its index then. In between, `get` and `keys` show the same moment, and that is why a `scan` never finds a key without its value. The index holds only the last write of each key, so an older value can't come back. `compact` writes what is in the index.
+The moment of the end stands in the record of the `put`, so it is written, checked and copied together with the value. Nothing happens on the disk when it comes. A write looks at the clock (`Disk::now`) when it begins, and that decides when its values end. The store also looks at the clock when it is opened, in `refresh`, `compact` and after a write, and takes what has ended out of its index then. In between, `get` and `keys` show the same moment, and that is why a `scan` never finds a key without its value. The index holds only the last write of each key, so an older value can't come back. `compact` writes what is in the index.
 
 A record without an end looks as it did before there were ends. So the files change only for who uses them.
 
