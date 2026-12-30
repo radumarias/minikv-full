@@ -18,7 +18,7 @@
 EXTENDS Naturals, Sequences, FiniteSets, TLC
 
 CONSTANTS Nodes, MaxTerm, MaxLog, MaxLost,
-          Mistake   \* "none", or one that the checker has to find: "no floor", "old life counts", "votes again", "read alone"
+          Mistake   \* "none", or one that the checker has to find: "no floor", "votes again", "old terms count", "read alone"
 
 VARIABLES term, voted, log, role, floor, life, met, answers, lost, voices, haves, decided, asked
 vars == <<term, voted, log, role, floor, life, met, answers, lost, voices, haves, decided, asked>>
@@ -50,7 +50,7 @@ Init ==
   /\ asked = [n \in Nodes |-> NoGet]              \* a get that this leader wants to answer
 
 (* What n may count of what m said. *)
-Listens(n, said) == met[n][said.from] = said.life \/ Mistake = "old life counts"
+Listens(n, said) == met[n][said.from] = said.life
 
 (* --- a leader is chosen ----------------------------------------------------------------------------------------- *)
 
@@ -111,7 +111,8 @@ IsHeld(n, len) == Cardinality({h.from : h \in {h \in haves : h.to = n /\ h.term 
 
 (* Writes that get their ok. If two leaders decide differently, it stops here. *)
 Ok(n, len) ==
-  /\ role[n] = "leader" /\ len \in 1..Len(log[n]) /\ log[n][len] = term[n] /\ IsHeld(n, len)
+  /\ role[n] = "leader" /\ len \in 1..Len(log[n]) /\ IsHeld(n, len)
+  /\ log[n][len] = term[n] \/ Mistake = "old terms count"
   /\ LET new == SubSeq(log[n], 1, len) IN
      /\ ~IsPrefix(new, decided)
      /\ Assert(IsPrefix(decided, new), "there are two orders")
