@@ -56,7 +56,7 @@ pub fn fits_one_order(all: &[Asked]) -> bool {
 
 /// The same, or nothing if there are too many to try.
 pub fn look_for_an_order(all: &[Asked]) -> Option<bool> {
-    let search = Search { all, spare: spare(all), idle: idle(all) };
+    let search = Search { all, spare: spare(all), idle: idle(all), over: over(all) };
     let mut tried = HashSet::new();
     let mut open = vec![(vec![false; all.len()], None::<String>)];
     while let Some((mut done, value)) = open.pop() {
@@ -74,7 +74,8 @@ pub fn look_for_an_order(all: &[Asked]) -> Option<bool> {
     Some(false)
 }
 
-/// Those that may have happened, and nobody saw what they wrote. They matter only as the reason why a swap missed its value.
+/// Those that may have happened, and nobody saw what they wrote. They matter only as the reason why a swap missed its value, or why
+/// there was none, if the time of what they wrote was over.
 fn spare(all: &[Asked]) -> Vec<bool> {
     let needs = |a: &Asked| match &a.what {
         What::Saw(value) => Some(value.clone()),
@@ -98,8 +99,15 @@ fn idle(all: &[Asked]) -> Vec<bool> {
     (0..all.len()).map(|n| all[n].maybe && all[n].end == u64::MAX && !is_awaited(n)).collect()
 }
 
+/// For each write with a time the end of its value.
+fn over(all: &[Asked]) -> Vec<Option<usize>> {
+    let end_of = |value: &String| all.iter().position(|a| matches!(&a.what, What::Ended(v) if v == value));
+    all.iter().map(|a| if let What::Wrote(Some(value)) = &a.what { end_of(value) } else { None }).collect()
+}
+
 struct Search<'a> {
     all: &'a [Asked],
+    over: Vec<Option<usize>>,
     spare: Vec<bool>,
     idle: Vec<bool>,
 }
@@ -119,8 +127,11 @@ impl Search<'_> {
     /// All that can come next. What is pushed last is tried first, and that is what happened for sure.
     fn go_on(&self, done: &[bool], value: &Option<String>, open: &mut Vec<State>) {
         let ready = self.ready(done);
-        if ready.iter().any(|n| matches!(&self.all[*n].what, What::WasNot(_))) {
-            open.extend(self.reasons(done, value).into_iter().map(|n| self.carry_out(n, done, value).expect("it was looked at")));
+        let is_waiting = |of: fn(&What) -> bool| ready.iter().any(|n| of(&self.all[*n].what));
+        let missed = is_waiting(|what| matches!(what, What::WasNot(_)));
+        let none = is_waiting(|what| *what == What::Saw(None));
+        if missed || none {
+            open.extend(self.reasons(done, value, missed).into_iter().map(|n| self.carry_out(n, done, value).expect("it was looked at")));
         }
         let (maybe, sure): (Vec<usize>, Vec<usize>) = ready.into_iter().partition(|n| self.all[*n].maybe);
         for next in maybe.into_iter().chain(sure) {
@@ -147,9 +158,10 @@ impl Search<'_> {
         (0..self.all.len()).filter(|n| !done[*n] && !self.spare[*n]).map(|n| self.all[n].end).min().unwrap_or(u64::MAX)
     }
 
-    /// Somebody missed the value that is there, so something that nobody saw may have come before. It makes no difference which
-    /// one it is, so it is the one that can wait least, of the writes and of the swaps.
-    fn reasons(&self, done: &[bool], value: &Option<String>) -> Vec<usize> {
+    /// Somebody missed the value that is there, or found none, so something that nobody saw may have come before. It makes no difference
+    /// which one it is, so it is the one that can wait least, of the writes, of those with a time and of the swaps. If nobody
+    /// `missed` the value, only a write helps whose time is over by now.
+    fn reasons(&self, done: &[bool], value: &Option<String>, missed: bool) -> Vec<usize> {
         let first_end = self.first_end(done);
         let last_start = (0..self.all.len()).filter(|n| done[*n]).map(|n| self.all[n].start).max().unwrap_or(0);
         let mut passed = vec![false; self.all.len()];
@@ -165,11 +177,18 @@ impl Search<'_> {
             let a = &self.all[*n];
             self.spare[*n] && !done[*n] && !passed[*n] && a.start <= first_end && last_start <= a.end && a.what.after(value).is_some_and(|new| new != *value)
         };
-        let of_kind = |is_swap: bool| {
-            let is_right = move |n: &usize| matches!(self.all[*n].what, What::Swapped(..)) == is_swap;
-            (0..self.all.len()).filter(may).filter(is_right).min_by_key(|n| self.all[*n].end)
-        };
-        of_kind(false).into_iter().chain(of_kind(true)).collect()
+        let first = |is_right: &dyn Fn(&usize) -> bool| (0..self.all.len()).filter(may).filter(|n| is_right(n)).min_by_key(|n| self.all[*n].end);
+        let is_swap = |n: &usize| matches!(self.all[*n].what, What::Swapped(..));
+        let is_over = |n: &usize| self.over[*n].is_some_and(|end| self.all[end].start <= first_end);
+        let reasons = [
+            first(&|n| missed && is_swap(n)),
+            first(&|n| missed && !is_swap(n) && self.over[*n].is_none()),
+            first(&|n| missed && self.over[*n].is_some()),
+            first(&is_over),
+        ];
+        let mut found: Vec<usize> = reasons.into_iter().flatten().collect();
+        found.dedup();
+        found
     }
 }
 
@@ -254,6 +273,12 @@ mod tests {
         assert!(all(&[swap.clone(), asked(10, 11, saw("2"))]));
         assert!(!all(&[none(4, 5), swap]), "it had ended");
         assert!(all(&[asked(6, 7, What::WasNot("1".into())), none(8, 9)]));
+        let maybe = |end| [Asked { maybe: true, ..asked(2, end, wrote("5")) }, Asked { maybe: true, ..asked(6, u64::MAX, What::Ended("5".into())) }];
+        for end in [4, u64::MAX] {
+            let [write, over] = maybe(end);
+            assert!(fits_one_order(&[asked(0, 1, wrote("0")), write.clone(), over.clone(), none(7, 8)]), "nobody saw it, and it is over");
+            assert!(!fits_one_order(&[asked(0, 1, wrote("0")), write, over, none(7, 8), asked(9, 10, saw("0"))]));
+        }
     }
 
     #[test]

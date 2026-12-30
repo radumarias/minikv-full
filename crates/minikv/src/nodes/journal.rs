@@ -5,7 +5,8 @@
 //! list of addresses, and for each write in the log `w` and its place (8 bytes,
 //! the largest first) with the bytes of the write. If they don't fit into one value, the rest is under `x` and the place.
 //!
-//! The bytes of a write: the term (8, little endian), what it is (1), the length of the key (2), the key, the value.
+//! The bytes of a write: the term (8, little endian), what it is (1), the length of the key (2), the key, the value. In front of a value
+//! with a time stands the moment of its end (8).
 
 use super::messages::{numbers, End, Mark};
 use super::table::{Step, Table};
@@ -21,20 +22,40 @@ pub(crate) enum Entry<'a> {
     Begin(u64),
     Put(&'a [u8], &'a [u8]),
     Del(&'a [u8]),
+    /// The value counts until this moment, in milliseconds since the start of 1970.
+    PutUntil(&'a [u8], &'a [u8], u64),
+    /// The one that led found that the time of this key was over, and from here on it is over for everybody.
+    Ended(&'a [u8]),
 }
 
 impl Entry<'_> {
     pub(crate) fn to_bytes(self, term: u64) -> Vec<u8> {
-        let nonce;
-        let (what, key, value) = match self {
-            Entry::Begin(number) => {
-                nonce = number.to_le_bytes();
-                (0, &b""[..], &nonce[..])
-            }
-            Entry::Put(key, value) => (1, key, value),
-            Entry::Del(key) => (2, key, &b""[..]),
+        let (what, key, number, value) = match self {
+            Entry::Begin(number) => (0, &b""[..], Some(number), &b""[..]),
+            Entry::Put(key, value) => (1, key, None, value),
+            Entry::Del(key) => (2, key, None, &b""[..]),
+            Entry::PutUntil(key, value, end) => (3, key, Some(end), value),
+            Entry::Ended(key) => (4, key, None, &b""[..]),
         };
-        [&term.to_le_bytes()[..], &[what], &(key.len() as u16).to_le_bytes(), key, value].concat()
+        let number = number.map(u64::to_le_bytes);
+        [&term.to_le_bytes()[..], &[what], &(key.len() as u16).to_le_bytes(), key, number.as_ref().map_or(&[], |n| &n[..]), value].concat()
+    }
+
+    fn from_parts<'a>(what: u8, key: &'a [u8], mut value: &'a [u8]) -> Option<Entry<'a>> {
+        // These have a number in front of the value.
+        let number = if matches!(what, 0 | 3) { numbers(&mut value, 1)?[0] } else { 0 };
+        Some(match what {
+            0 => Entry::Begin(number),
+            1 => Entry::Put(key, value),
+            2 => Entry::Del(key),
+            3 => Entry::PutUntil(key, value, number),
+            4 => Entry::Ended(key),
+            _ => return None,
+        })
+    }
+
+    fn has_time(&self) -> bool {
+        matches!(self, Entry::PutUntil(..))
     }
 
     /// The term and what it says, or nothing if no node has written this.
@@ -42,14 +63,8 @@ impl Entry<'_> {
         let term = numbers(&mut bytes, 1)?[0];
         let (what, rest) = bytes.split_first()?;
         let (len, rest) = rest.split_first_chunk::<2>()?;
-        let (key, mut value) = rest.split_at_checked(u16::from_le_bytes(*len) as usize)?;
-        let entry = match what {
-            0 => Entry::Begin(numbers(&mut value, 1)?[0]),
-            1 => Entry::Put(key, value),
-            2 => Entry::Del(key),
-            _ => return None,
-        };
-        Some((term, entry))
+        let (key, value) = rest.split_at_checked(u16::from_le_bytes(*len) as usize)?;
+        Some((term, Entry::from_parts(*what, key, value)?))
     }
 }
 
@@ -104,6 +119,8 @@ pub(crate) struct Journal<D: Disk> {
     list: Vec<u8>,
     /// For each write its term, and the checksum of everything up to it.
     ends: Vec<(u64, u64)>,
+    /// A write with a time was in the log. As long as there was none, nobody has to look whether a key has ended.
+    pub has_times: bool,
     /// What `save` has to write.
     changes: Vec<Write>,
     /// Where in `changes` each of the last writes of the log stands that aren't saved yet.
@@ -169,7 +186,7 @@ impl<D: Disk> Journal<D> {
         let new = State { id: 0, count: 0, joined: false, met: 0, term: 0, voted: None, floor: End::default() };
         let decided = read_decided(&store)?;
         let list = store.get(b"l")?.unwrap_or_default();
-        let mut journal = Journal { store, state: saved.clone().unwrap_or(new), saved, decided, noted: decided, list, ends: vec![], changes: vec![], fresh: vec![] };
+        let mut journal = Journal { store, state: saved.clone().unwrap_or(new), saved, decided, noted: decided, list, ends: vec![], has_times: false, changes: vec![], fresh: vec![] };
         let table = journal.read_writes()?;
         if table.done < journal.decided {
             return Err(damaged("writes are missing"));
@@ -187,17 +204,17 @@ impl<D: Disk> Journal<D> {
             pieces.into_iter().flatten().for_each(|step| table.take(step));
             table
         });
-        let ends = self.walk(|steps| drop(sender.send(steps)));
+        let walked = self.walk(|steps| drop(sender.send(steps)));
         drop(sender);
         let table = table.join().map_err(|_| damaged("a write can't be read"));
-        self.ends = ends?;
+        (self.ends, self.has_times) = walked?;
         table
     }
 
-    /// Checks all writes, returns the end after each, and hands on what is decided, in pieces.
+    /// Checks all writes, returns the end after each and whether one has a time, and hands on what is decided, in pieces.
     // rule: N11 v1
-    fn walk(&self, hand_on: impl Fn(Vec<Step>)) -> Result<Vec<(u64, u64)>, Error> {
-        let (mut ends, mut sum, mut steps) = (vec![], 0, vec![]);
+    fn walk(&self, hand_on: impl Fn(Vec<Step>)) -> Result<(Vec<(u64, u64)>, bool), Error> {
+        let (mut ends, mut sum, mut steps, mut has_times) = (vec![], 0, vec![], false);
         self.store.show_from(b"w", |name, bytes| {
             let place = ends.len() as u64 + 1;
             let Some(found) = name.strip_prefix(b"w") else { return Ok(false) };
@@ -209,6 +226,7 @@ impl<D: Disk> Journal<D> {
             let (term, entry) = Entry::from_bytes(bytes).ok_or_else(|| damaged("a write can't be read"))?;
             sum = checksum(sum, bytes);
             ends.push((term, sum));
+            has_times |= entry.has_time();
             if place <= self.decided {
                 steps.push(entry.into());
             }
@@ -218,15 +236,22 @@ impl<D: Disk> Journal<D> {
             Ok(true)
         })?;
         hand_on(steps);
-        Ok(ends)
+        Ok((ends, has_times))
     }
 
     /// Notes the end of the log after this write.
     fn count(&mut self, bytes: &[u8]) -> Option<()> {
-        let (term, _) = Entry::from_bytes(bytes)?;
+        let (term, entry) = Entry::from_bytes(bytes)?;
+        self.has_times |= entry.has_time();
         let sum = checksum(self.mark(self.last()).sum, bytes);
         self.ends.push((term, sum));
         Some(())
+    }
+
+    /// What the clock of this computer says. Only ends of keys go by it.
+    // rule: N14 v1
+    pub(crate) fn clock(&self) -> u64 {
+        self.store.clock()
     }
 
     /// The place of the last write. The first one has place 1.

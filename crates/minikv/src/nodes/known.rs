@@ -10,10 +10,11 @@ pub(crate) struct Known<D: Disk> {
 }
 
 impl<D: Disk> Known<D> {
-    /// Changes no file.
-    // rule: N9 v2, N11 v1
+    /// Changes no file. The clock of this computer says which keys have ended by now.
+    // rule: N9 v2, N11 v1, N14 v1
     pub(crate) fn open(disk: D) -> Result<Self, Error> {
-        let (journal, table) = Journal::read(disk)?;
+        let (journal, mut table) = Journal::read(disk)?;
+        table.forget_ended(journal.clock());
         Ok(Known { journal, table })
     }
 
@@ -23,7 +24,7 @@ impl<D: Disk> Known<D> {
         for place in self.table.done + 1..=self.journal.last() {
             let bytes = self.journal.get(place)?;
             let (_, entry) = Entry::from_bytes(&bytes).ok_or_else(|| damaged("a write can't be read"))?;
-            if !matches!(entry, Entry::Begin(_)) {
+            if !matches!(entry, Entry::Begin(_) | Entry::Ended(_)) {
                 return Ok(true);
             }
         }

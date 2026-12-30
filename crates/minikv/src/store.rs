@@ -160,8 +160,14 @@ fn plain(change: &Change) -> Entry<'_> {
 fn timed(write: &Write, now: u64) -> Entry<'_> {
     match write {
         Write::Plain(change) => plain(change),
-        Write::PutFor(key, value, seconds) => Entry { key, value: Some(value), end: Some(now.saturating_add(seconds * 1000)) },
+        Write::PutFor(key, value, seconds) => Entry { key, value: Some(value), end: Some(end_after(now, *seconds)) },
     }
+}
+
+/// The moment at which a value ends that gets so many seconds now.
+// rule: S14 v1, N14 v1
+pub(crate) fn end_after(now: u64, seconds: u64) -> u64 {
+    now.saturating_add(seconds * 1000)
 }
 
 impl<D: Disk> Store<D> {
@@ -187,6 +193,11 @@ impl<D: Disk> Store<D> {
     // rule: S14 v1
     fn look_at_the_clock(&mut self) {
         self.found.index.forget_ended(self.disk.now());
+    }
+
+    /// What the clock says now.
+    pub(crate) fn clock(&self) -> u64 {
+        self.disk.now()
     }
 
     /// The number of the last write.
