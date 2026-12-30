@@ -9,5 +9,6 @@ The tests exist, but the agent that writes the code may not see them. For each c
 | [1. The store](../changes/0001-store.md) | `human/acceptance/0001-store.rs` | `9d0ee7a9c58a88634016732f308d387aaedff50a9a6b756ee323cfe1e14485a4` |
 | The same, corrected after the first build | the same | `f5d943dde12085c5055c7db0cd215db3566d058bb9785384f2ac7102ff2f971d` |
 | The same with [2. Keys that end by themselves](../changes/0002-ends.md): only comments differ, which name S1, S4, S5 and S7 at version 2 | the same | `e3a991f2a578d3ae70a692674c74acfe1683e1f36e0444931f11a5376042216a` |
+| [2. Keys that end by themselves](../changes/0002-ends.md) | `human/acceptance/0002-ends.rs` | `dd6c4e7b721da7d23764d0ffc48e0139a84d8966b9b4a234d19e647cb60e02c9` |
 
 The correction: a helper of the tests stopped with an error of its own where the contract says that there is simply nothing to read. That made the tests of S11 red although the program was right. Four lines of the helper changed. No test was added, taken away or asks for anything else. The person can compare the two files, which the session that wrote them keeps.
