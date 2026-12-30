@@ -8,6 +8,7 @@ mod index;
 mod layout;
 mod lines;
 mod reading;
+pub mod nodes;
 pub mod store;
 
 use std::io::Write;

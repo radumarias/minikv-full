@@ -1,0 +1,508 @@
+//! Real nodes on this computer, and clients that ask them over the network.
+
+#[path = "program/group.rs"]
+mod group;
+mod program;
+use group::*;
+use program::*;
+use std::io::{Read, Write};
+use std::net::Shutdown;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+use testkit::Random;
+
+fn seconds(n: u64) -> Duration {
+    Duration::from_secs(n)
+}
+
+/// Sends these lines in one piece to the node that answers, and returns all answers.
+fn send_all(group: &Group, lines: &[String]) -> Vec<String> {
+    let mut client = Client::new(&group.list[group.leader()]).unwrap();
+    let text = lines.iter().map(|l| format!("{l}\n")).collect::<String>();
+    let mut out = client.out.try_clone().unwrap();
+    let writer = std::thread::spawn(move || out.write_all(text.as_bytes()));
+    let answers = lines.iter().map(|_| client.answer().expect("an answer to each line")).collect();
+    writer.join().unwrap().unwrap();
+    answers
+}
+
+fn puts(range: std::ops::Range<usize>) -> Vec<String> {
+    range.map(|n| format!("put key{n} value{n}")).collect()
+}
+
+fn all_are_there(group: &Group, count: usize) {
+    let gets: Vec<String> = (0..count).map(|n| format!("get key{n}")).collect();
+    let right: Vec<String> = (0..count).map(|n| format!("value value{n}")).collect();
+    assert_eq!(send_all(group, &gets), right);
+}
+
+// rule: N1 v1, N2 v1, N5 v1
+#[test]
+fn the_example_of_the_user() {
+    let mut group = Group::started(3);
+    let (first, answer) = group.ask_all("put milk 2");
+    let before = number(&answer);
+    group.kill(first);
+    let others: Vec<usize> = (0..3).filter(|n| *n != first).collect();
+    assert_eq!(group.ask_some(&others, "get milk", seconds(10)).unwrap().1, "value 2");
+    others.iter().for_each(|n| group.kill(*n));
+    (0..3).for_each(|n| group.start(n));
+    assert_eq!(group.ask_all("get milk").1, "value 2");
+    assert!(number(&group.ask_all("put milk 3").1) > before);
+    assert_eq!(group.ask_all("get milk").1, "value 3");
+}
+
+// rule: N4 v1
+#[test]
+fn many_lines_at_once() {
+    let group = Group::started(3);
+    let lines = "put a 1\nget a\nput a two words\nget a\ndel a\nget a\nputt a 1\n\nput a 1 ttl 60\ncompact\nget a";
+    let answers = send_all(&group, &lines.split('\n').map(String::from).collect::<Vec<_>>());
+    let numbers: Vec<u64> = [0, 2, 4].iter().map(|n| number(&answers[*n])).collect();
+    assert!(numbers[0] < numbers[1] && numbers[1] < numbers[2]);
+    assert_eq!([&answers[1], &answers[3], &answers[5], &answers[10]], ["value 1", "value two words", "none", "none"]);
+    assert!(answers[6..10].iter().all(|a| a.starts_with("error ")), "{answers:?}");
+    let many = send_all(&group, &puts(0..5000));
+    assert!(many.windows(2).all(|two| number(&two[0]) < number(&two[1])));
+    all_are_there(&group, 5000);
+}
+
+// rule: N4 v1
+#[test]
+fn the_edges_of_lines() {
+    let group = Group::started(1);
+    group.leader();
+    let mut client = Client::new(&group.list[0]).unwrap();
+    let mut random = Random::new(7);
+    let odd: Vec<u8> = random.bytes(200_000).into_iter().filter(|b| *b != b'\n').collect();
+    let long = vec![b'v'; 1_000_000];
+    for value in [&b""[..], b" ", b"1\r", b"1 ttl 5s", b"ttl 5", b"\xff\x00\t", &odd, &long] {
+        client.send(&[b"put odd ", value, b"\nget odd\n"].concat());
+        assert!(client.answer().unwrap().starts_with("ok "));
+        assert!(client.bytes().unwrap() == [b"value ", value].concat(), "{:?} came back differently", &value[..value.len().min(20)]);
+    }
+    let key = "k".repeat(1024);
+    assert!(client.ask(&format!("put {key} 1")).unwrap().starts_with("ok "));
+    assert_eq!(client.ask(&format!("get {key}")).unwrap(), "value 1");
+    let wrong = [
+        "put", "put a", "put  1", "get", "get ", "get a b", "del a b", "del ", "get a ", "PUT a 1", " get a", "scan", "ok 1", "retry",
+        "put a 1 ttl 0", "put a 1 ttl 5", "minikv-node", "minikv-node 1 0 x", "\r",
+    ];
+    let too_long = [format!("put a {}", "v".repeat(1_000_001)), format!("put {key}k 1"), format!("get {key}k"), "x".repeat(5_000_000)];
+    for line in wrong.iter().map(|l| l.to_string()).chain(too_long) {
+        let answer = client.ask(&line).unwrap();
+        assert!(answer.starts_with("error "), "{} gave {answer}", &line[..line.len().min(30)]);
+    }
+    assert_eq!(client.ask("get a").unwrap(), "none", "a wrong line was carried out");
+    // The last line has no line break, so nobody knows whether it was whole.
+    client.send(b"put a 1\nput a 20");
+    client.out.shutdown(Shutdown::Write).unwrap();
+    assert!(client.answer().unwrap().starts_with("ok "));
+    assert_eq!(client.bytes(), None);
+    assert_eq!(group.ask(0, "get a").unwrap(), "value 1");
+}
+
+// rule: N3 v1, N5 v1
+#[test]
+fn with_too_few_nodes_there_is_only_retry() {
+    let mut group = Group::new(3);
+    group.start(0);
+    group.start(2);
+    assert!(number(&group.ask_all("put a 1").1) > 0, "a group starts without one that was never there");
+    let leader = group.leader();
+    group.kill(2 - leader);
+    for line in ["put a 2", "del a", "get a", "get a"] {
+        let start = Instant::now();
+        assert_eq!(group.ask(leader, line).unwrap(), "retry");
+        assert!(start.elapsed() < seconds(5), "{line} took {:?}", start.elapsed());
+    }
+    group.start(1);
+    let (_, value) = group.ask_all("get a");
+    assert!(["none", "value 1", "value 2"].contains(&value.as_str()), "{value}");
+    // It doesn't change any more.
+    group.start(2 - leader);
+    assert_eq!(group.ask_all("get a").1, value);
+}
+
+// rule: N6 v1
+#[test]
+fn a_node_that_was_away_catches_up() {
+    let mut group = Group::started(3);
+    let away = (group.leader() + 1) % 3;
+    group.kill(away);
+    assert!(send_all(&group, &puts(0..1000)).iter().all(|a| a.starts_with("ok ")));
+    group.start(away);
+    sleep(seconds(5));
+    group.kill(group.leader());
+    all_are_there(&group, 1000);
+}
+
+/// A node that slept through a change of who answers must not say something old when it wakes up.
+// rule: N2 v1, N5 v1
+#[test]
+fn a_node_that_was_asleep() {
+    let group = Group::started(3);
+    for round in 0..3 {
+        let (sleeper, _) = group.ask_all(&format!("put a {round}"));
+        let mut client = Client::new(&group.list[sleeper]).unwrap();
+        group.signal(sleeper, "-STOP");
+        let others: Vec<usize> = (0..3).filter(|n| *n != sleeper).collect();
+        let (_, answer) = group.ask_some(&others, &format!("put a new{round}"), seconds(10)).unwrap();
+        number(&answer);
+        client.send(b"get a\n");
+        group.signal(sleeper, "-CONT");
+        let answer = client.answer().unwrap();
+        assert!(answer == "retry" || answer == format!("value new{round}"), "{answer}");
+    }
+}
+
+// rule: N7 v1
+#[test]
+fn a_folder_that_was_lost() {
+    let mut group = Group::started(3);
+    let lost = (group.leader() + 1) % 3;
+    assert!(send_all(&group, &puts(0..1000)).iter().all(|a| a.starts_with("ok ")));
+    group.kill(lost);
+    std::fs::remove_dir_all(group.dir(lost)).unwrap();
+    group.start(lost);
+    sleep(seconds(5));
+    group.kill(group.leader());
+    all_are_there(&group, 1000);
+    number(&group.ask_all("put new 1").1);
+}
+
+// rule: N7 v1, N12 v1
+#[test]
+fn a_lost_folder_waits_for_everybody() {
+    let mut group = Group::started(3);
+    let first = group.leader();
+    let (second, third) = ((first + 1) % 3, (first + 2) % 3);
+    number(&group.ask_all("put a 0").1);
+    sleep(seconds(1));
+    group.kill(third);
+    number(&group.ask_all("put only 1").1);
+    group.kill(second);
+    std::fs::remove_dir_all(group.dir(second)).unwrap();
+    group.kill(first);
+    group.start(second);
+    group.start(third);
+    // Now the third one is behind, and the second one can't know it.
+    assert_eq!(group.ask_some(&[second, third], "get only", seconds(12)), None);
+    let said = group.stderr(second);
+    assert!(said.contains(&format!("node {first}")), "{said}");
+    assert!((1..5).contains(&said.lines().count()), "{said}");
+    group.start(first);
+    assert_eq!(group.ask_all("get only").1, "value 1");
+}
+
+// rule: N7 v1, N11 v1
+#[test]
+fn another_history() {
+    let mut group = Group::new(3);
+    group.start(0);
+    group.start(1);
+    number(&group.ask_all("put a 1").1);
+    sleep(seconds(1));
+    group.kill(0);
+    group.kill(1);
+    std::fs::remove_dir_all(group.dir(1)).unwrap();
+    group.start(1);
+    group.start(2);
+    number(&group.ask_all("put b 2").1);
+    let before = files(&group.dir(0));
+    group.start(0);
+    assert_eq!(ends(group.take(0)), (3, String::new()));
+    assert!(group.stderr(0).contains("history"), "{}", group.stderr(0));
+    assert!(files(&group.dir(0)) == before, "its files changed");
+    assert_eq!(say(&group.dir(0), "get a"), ("1\n".into(), 0));
+    assert_eq!(group.ask_all("get b").1, "value 2");
+}
+
+// rule: N8 v1
+#[test]
+fn clients_that_behave_badly() {
+    let mut group = Group::started(3);
+    let leader = group.leader();
+    let address = group.list[leader].clone();
+    assert!(group.ask(leader, &format!("put large {}", "v".repeat(1_000_000))).unwrap().starts_with("ok "));
+    let start = |what: fn(Client)| {
+        let client = Client::new(&address).unwrap();
+        std::thread::spawn(move || what(client))
+    };
+    start(|mut c| {
+        // Asks again and again, and never reads.
+        while c.send(b"get large\n") {}
+    });
+    start(|mut c| {
+        (0..100).for_each(|_| assert!(c.send(&[b'x'; 1_000_000])));
+        sleep(seconds(60));
+    });
+    start(|mut c| {
+        let mut random = Random::new(1);
+        while c.send(&random.bytes(5000)) {
+            let _ = c.out.set_nonblocking(true);
+            let _ = c.out.read(&mut [0; 100_000]);
+            let _ = c.out.set_nonblocking(false);
+        }
+    });
+    for _ in 0..20 {
+        start(|mut c| assert!(c.send(b"put broken ha")));
+    }
+    let begin = Instant::now();
+    let good: Vec<_> = (0..50)
+        .map(|who| {
+            let address = address.clone();
+            std::thread::spawn(move || {
+                let mut client = Client::new(&address).unwrap();
+                for n in 0..40 {
+                    number(&client.ask(&format!("put good{who} {n}")).unwrap());
+                    assert_eq!(client.ask(&format!("get good{who}")).unwrap(), format!("value {n}"));
+                }
+            })
+        })
+        .collect();
+    good.into_iter().for_each(|thread| thread.join().unwrap());
+    assert!(begin.elapsed() < seconds(60), "it took {:?}", begin.elapsed());
+    assert!(group.is_running(leader));
+    assert_eq!(group.ask_all("get broken").1, "none");
+}
+
+/// The 501st connection takes the place of the one that was quiet for the longest time. This one waits only for 10 seconds.
+// rule: N8 v1
+#[test]
+fn very_many_connections() {
+    let group = Group::started(1);
+    group.leader();
+    sleep(seconds(1));
+    let mut all: Vec<Client> = (0..500).map(|_| Client::new(&group.list[0]).unwrap()).collect();
+    for client in &mut all {
+        assert_eq!(client.ask("get a").unwrap(), "none");
+    }
+    let mut one_more = Client::new(&group.list[0]).unwrap();
+    assert_eq!(one_more.ask("get a"), None, "nobody was quiet for 10 seconds");
+    sleep(seconds(11));
+    assert_eq!(all[0].ask("get a").unwrap(), "none");
+    let mut one_more = Client::new(&group.list[0]).unwrap();
+    assert_eq!(one_more.ask("get a").unwrap(), "none");
+    assert_eq!(all[1].ask("get a"), None, "the quietest one is closed");
+    assert_eq!(all[0].ask("get a").unwrap(), "none");
+    assert_eq!(all[2].ask("get a").unwrap(), "none");
+}
+
+// rule: N9 v1
+#[test]
+fn the_folder_belongs_to_the_node() {
+    let mut group = Group::started(3);
+    let (n, answer) = group.ask_all("put milk 2");
+    number(&answer);
+    number(&group.ask(n, "put bread 3").unwrap());
+    let dir = group.dir(n);
+    for stopped in [false, true] {
+        if stopped {
+            sleep(seconds(5));
+            group.kill(n);
+        } else {
+            assert_eq!(say(&dir, "get milk"), (String::new(), 3));
+            assert_eq!(say(&dir, "scan"), (String::new(), 3));
+        }
+        for command in ["put a 1", "put a 1 ttl 5", "del a", "compact"] {
+            let before = files(&dir);
+            assert_eq!(say(&dir, command), (String::new(), 3), "{command}");
+            assert!(!stopped || files(&dir) == before);
+        }
+        assert_eq!(load(&dir, b"put a 1\n"), (vec![], 3));
+        assert_eq!(batch(&dir, b"put a 1\n"), (vec![], 3));
+        assert_eq!(say(&dir.join("minikv.node"), "put a 1"), (String::new(), 3));
+    }
+    let before = files(&dir);
+    assert_eq!(say(&dir, "get milk"), ("2\n".into(), 0));
+    assert_eq!(say(&dir, "get nothing"), (String::new(), 1));
+    assert_eq!(say(&dir, "scan"), ("bread\t3\nmilk\t2\n".into(), 0));
+    assert!(files(&dir) == before);
+    assert_eq!(files(&dir).iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["minikv.node", "minikv.txt"]);
+}
+
+// rule: N9 v1, N3 v1
+#[test]
+fn writes_of_which_nobody_is_sure() {
+    let mut group = Group::started(3);
+    let (n, _) = group.ask_all("put early 1");
+    sleep(seconds(1));
+    let mut client = Client::new(&group.list[n]).unwrap();
+    (0..3).filter(|other| *other != n).for_each(|other| group.kill(other));
+    assert_eq!(client.ask("put late 1").unwrap(), "retry");
+    group.kill(n);
+    for (args, right) in [(vec!["get", "late"], ("", 1)), (vec!["get", "early"], ("1\n", 0)), (vec!["scan"], ("early\t1\n", 0))] {
+        let args: Vec<&[u8]> = args.iter().map(|a| a.as_bytes()).collect();
+        let out = command(&group.dir(n), &args).output().unwrap();
+        assert_eq!((String::from_utf8(out.stdout).unwrap().as_str(), out.status.code().unwrap()), right);
+        let said = String::from_utf8(out.stderr).unwrap();
+        assert!(said.contains("newer"), "{said:?}");
+    }
+}
+
+// rule: N9 v1
+#[test]
+fn an_ordinary_store_is_no_node() {
+    let group = Group::new(1);
+    let dir = group.dir(0);
+    say(&dir, "put a 1");
+    let before = files(&dir);
+    assert_eq!(ends(group.run(0, "0", &group.list[0])), (3, String::new()));
+    assert!(files(&dir) == before);
+    std::fs::remove_file(dir.join("minikv.data")).unwrap();
+    assert_eq!(ends(group.run(0, "0", &group.list[0])), (3, String::new()));
+    assert_eq!(files(&dir).len(), 1);
+}
+
+// rule: N10 v1
+#[test]
+fn started_wrong() {
+    let group = Group::new(3);
+    let three = group.list.join(",");
+    let eight = free_addresses(8).join(",");
+    let twice = format!("{0},{0},{1}", group.list[0], group.list[1]);
+    let wrong = [
+        ("3", three.as_str()),
+        ("x", &three),
+        ("-1", &three),
+        ("+1", &three),
+        ("", &three),
+        ("99999999999999999999999", &three),
+        ("0", &eight),
+        ("0", &twice),
+        ("0", ""),
+        ("0", "localhost"),
+        ("0", "localhost:"),
+        ("0", ":7000"),
+        ("0", "localhost:0"),
+        ("0", "localhost:65536"),
+        ("0", "localhost:7x"),
+        ("0", "localhost:+7"),
+        ("0", "localhost:7000,"),
+        ("0", "localhost:7000,,localhost:7001"),
+        ("0", "local host:7000"),
+    ];
+    for (id, list) in wrong {
+        assert_eq!(ends(group.run(0, id, list)), (2, String::new()), "{id} {list}");
+        assert!(!group.dir(0).exists(), "{id} {list} made a folder");
+    }
+    assert_eq!(say(&group.dir(0), "node 0"), (String::new(), 2));
+    assert_eq!(say(&group.dir(0), "node 0 localhost:7000 more"), (String::new(), 2));
+    assert!(!group.stderr(0).is_empty());
+}
+
+// rule: N10 v1
+#[test]
+fn started_differently_than_before() {
+    let mut group = Group::started(3);
+    group.ask_all("put a 1");
+    let taken = Group::new(1);
+    assert_eq!(ends(taken.run(0, "0", &group.list[0])), (3, String::new()), "the address is taken");
+    let other = free_addresses(1).remove(0);
+    assert_eq!(ends(group.run(0, "0", &format!("{other},{},{}", group.list[1], group.list[2]))), (3, String::new()), "it runs already");
+    (0..3).for_each(|n| group.kill(n));
+    let before = files(&group.dir(0));
+    let [a, b, c] = [&group.list[0], &group.list[1], &group.list[2]];
+    let differently = [("1", format!("{a},{b},{c}")), ("0", format!("{a},{c},{b}")), ("0", format!("{a},{b},{other}")), ("0", format!("{a},{b}"))];
+    for (id, list) in differently {
+        assert_eq!(ends(group.run(0, id, &list)), (3, String::new()), "{id} {list}");
+        assert!(files(&group.dir(0)) == before);
+    }
+    (0..3).for_each(|n| group.start(n));
+    assert_eq!(group.ask_all("get a").1, "value 1");
+}
+
+// rule: N12 v1
+#[test]
+fn lists_that_differ() {
+    let mut group = Group::new(3);
+    let odd = [&group.list[1], &group.list[0], &group.list[2]].map(String::as_str).join(",");
+    group.start(0);
+    group.start(1);
+    group.start_with(2, &odd);
+    let begin = Instant::now();
+    while begin.elapsed() < seconds(10) {
+        assert_eq!(group.ask(2, "get a").unwrap(), "retry");
+        number(&group.ask_some(&[0, 1], "put a 1", seconds(10)).unwrap().1);
+        sleep(Duration::from_millis(200));
+    }
+    let said: Vec<String> = (0..3).map(|n| group.stderr(n)).collect();
+    assert!(said.iter().any(|s| s.contains("list")), "{said:?}");
+    assert!(said.iter().all(|s| s.lines().count() < 8), "{said:?}");
+}
+
+// rule: N12 v1
+#[test]
+fn an_address_that_nobody_else_can_reach() {
+    let mut group = Group::new(3);
+    let odd = format!("{},192.0.2.1:7000,192.0.2.2:7000", group.list[0]);
+    group.start_with(0, &odd);
+    let other = Group::started(3);
+    let named = Group::new(1);
+    let nobody = format!("{},nobody.invalid:7000", named.list[0]);
+    let child = named.run(0, "0", &nobody);
+    other.leader();
+    sleep(seconds(3));
+    assert!(group.stderr(0).contains("reach"), "{:?}", group.stderr(0));
+    assert_eq!((0..3).map(|n| other.stderr(n)).collect::<String>(), "");
+    assert!(named.stderr(0).contains("nobody.invalid"), "{:?}", named.stderr(0));
+    let mut child = child;
+    child.kill().unwrap();
+    child.wait().unwrap();
+}
+
+// rule: N11 v1
+#[test]
+fn damaged_files_end_a_node() {
+    let mut group = Group::started(3);
+    let n = (group.leader() + 1) % 3;
+    assert!(send_all(&group, &puts(0..200)).iter().all(|a| a.starts_with("ok ")));
+    sleep(seconds(1));
+    group.kill(n);
+    let file = group.dir(n).join("minikv.node");
+    let good = std::fs::read(&file).unwrap();
+    for place in [9, good.len() / 2, good.len() - 1] {
+        let mut bad = good.clone();
+        bad[place] ^= 1;
+        std::fs::write(&file, &bad).unwrap();
+        assert_eq!(ends(group.run(n, &n.to_string(), &group.list.join(","))), (3, String::new()));
+        assert!(group.stderr(n).contains("minikv.node"), "{}", group.stderr(n));
+        assert_eq!(say(&group.dir(n), "get key1"), (String::new(), 3));
+        assert!(std::fs::read(&file).unwrap() == bad);
+    }
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(ends(group.run(n, &n.to_string(), &group.list.join(","))), (3, String::new()));
+    all_are_there(&group, 200);
+    // And one whose file goes away while it runs.
+    std::fs::write(&file, &good).unwrap();
+    group.start(n);
+    sleep(seconds(1));
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(ends(group.take(n)), (3, String::new()));
+}
+
+// rule: N11 v1, N5 v1
+#[test]
+fn a_disk_without_room() {
+    let mut group = Group::new(3);
+    group.start(1);
+    group.start(2);
+    // Its files can't get longer than 400 blocks of 512 bytes.
+    let stderr = group.dir(0).with_file_name("stderr0");
+    let mut limited = std::process::Command::new("sh");
+    limited.args(["-c", "trap '' XFSZ; ulimit -f 400; exec \"$0\" \"$@\"", EXE]).arg(group.dir(0)).args(["node", "0", &group.list.join(",")]);
+    let child = limited.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped());
+    let child = child.stderr(std::fs::File::create(stderr).unwrap()).spawn().unwrap();
+    for n in 0..40 {
+        number(&group.ask_all(&format!("put large{n} {}", "v".repeat(20_000))).1);
+    }
+    assert_eq!(ends(child).0, 3);
+    assert!(!group.stderr(0).is_empty());
+    assert!(group.ask_all("get large39").1.starts_with("value v"));
+    group.start(0);
+    sleep(seconds(3));
+    let gone = 2 - group.ask_some(&[1, 2], "get a", seconds(1)).map_or(0, |(n, _)| n - 1);
+    group.kill(gone);
+    assert!(group.ask_all("get large0").1.starts_with("value v"));
+}
