@@ -1,12 +1,13 @@
 {
- "commit": "e357be74a38c6bd1d488d11a7dbeaa83c057d6fe",
+ "commit": "20534e8c269e3c55bf35a71b2a909ffc861e3b57",
  "risk": "medium",
  "why_risk": "A new bit in the records, and the loop that reads the file decides differently now what counts after a kill. It is small, and simulated with kills, losses of power and refusals at every call. There is no flag, but who doesn't say batch gets the same files as before, byte by byte.",
  "criticality": "high",
  "why_criticality": "It is the code that reads and writes the user's data. A mistake in what counts could take back writes that had their ok, or show a part of a batch.",
  "findings": [
-  "Has to change, sure, tried: the limit of 100,000,000 bytes (S17) isn't kept inside of a line. commands.rs `read_batch` looks at the count only when `Lines::next` hands out whole lines, and lines.rs `next` goes on reading as long as a line may still become right. A line `put a 1 ttl ` with zeros that never end is read until the memory is full, and it is never refused. So the sentence in docs/CHOICES.md that at most about 1 MB more than the limit is in memory isn't true.",
-  "Has to change, sure, measured with the release build: the same line takes four times as long when it is twice as long, because `is_too_long` looks at the whole line again after each piece of 64 KB from a pipe. 10 MB of zeros take 0.7 seconds, 20 MB 2.7 and 40 MB 12. At 100 MB nobody would wait for the answer. A `load` has the same loop.",
+  "Both findings of the first review are fixed. The limit of 100,000,000 bytes holds inside of a line too, and each zero in front of the SECONDS is looked at once. Measured with the release build: 80 MB of zeros take 0.4 seconds in a batch and in a load, and a batch with 110 MB of them is refused after 0.4 seconds.",
+  "All 20 hidden tests of issue 3, all 33 of issue 2 and all 43 of issue 1 pass, and complexity, rules, lint and all ordinary tests are green.",
+  "For information, low: a batch that is refused in the middle of a very long line says that its SECONDS are wrong, and not that there are too many bytes. The number of the line and the exit code are right (commands.rs, read_batch, which parses the line that was cut off first).",
   "Nothing found in how a batch is kept together on the disk. Read: write, settle, read_records and the check of a damaged page. Tried by hand: both earlier versions say that a store with a batch is damaged and change nothing, a compact by this version makes a file that the first one goes on with, and a batch that was cut short before its ok is dropped by the older version as a whole.",
   "Accepted texts that changed in this branch under the role human: human/contracts/store.md at page version 3 with S15 at version 2 and the new S16 and S17, store.toml, CONTRACTS.md, human/changes/0003-batch.md, human/rules.json, human/sources/simulated.json and README.md. INTERFACE.md changed too."
  ],
