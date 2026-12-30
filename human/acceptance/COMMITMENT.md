@@ -22,6 +22,7 @@ The tests exist, but the agent that writes the code may not see them. For each c
 | The tests of [5. The same store on several computers](../changes/0005-nodes.md) with [7. Keys that end, on nodes too](../changes/0007-ends-on-nodes.md): the comments name N1, N3 and N9 at version 2 and N4 at version 3, and three lines are out of the wrong ones, see below. It is in place of the ones above already | `human/acceptance/0005-nodes.rs` | `c680552d9f827e5051b33f7632e8706a1f4299b436225ad9b3b66b6251b31850` |
 | [6. Only if nobody was faster](../changes/0006-swap.md) | `human/acceptance/0006-swap.rs` | `a72bd85865b801540b0130edb8857beeb2884cbf283edf922d040487deab7e29` |
 | [7. Keys that end, on nodes too](../changes/0007-ends-on-nodes.md) | `human/acceptance/0007-ends-on-nodes.rs` | `76c95c763b218c3c87f1c66ba5403208205dd190c74d2807f931d40aa67a2f58` |
+| The same with one more test for N4, added after the second build, see below | the same | `7d6b38ae25bc3b4e7244b7cf9c82a3869f3b64849c86778cb7111f5fc8938782` |
 
 The correction: a helper of the tests stopped with an error of its own where the contract says that there is simply nothing to read. That made the tests of S11 red although the program was right. Four lines of the helper changed. No test was added, taken away or asks for anything else. The person can compare the two files, which the session that wrote them keeps.
 
@@ -30,3 +31,5 @@ The correction in the tests of 2 and 3, made with change 4 and before any code o
 The correction in the tests of 5, made after the first build was read: the comments name N5 at version 2, and two tests came in addition, one for N5 and one for N7, for what the review found. No other test was changed or taken away. The person gets the reason and can compare the files, which the session that wrote them keeps.
 
 The change in the tests of 5, made with change 7 and before any code of it, as the person decided: a `put` with a time is a right line for a node now. So `put a 1 ttl 60`, `put a 1 ttl 1` and `put a  ttl 5` are no longer among the lines that must get an `error`. No test was added or taken away, and everything else is as it was.
+
+The addition to the tests of 7, made after the second build was read: one test for N4 came in addition, about very many zeros, for what the review found. No other test was changed or taken away. The person gets the reason and can compare the files, which the session that wrote them keeps.
