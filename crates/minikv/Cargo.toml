@@ -17,3 +17,15 @@ workspace = true
 [[test]]
 name = "hidden_0001_store"
 path = "../../human/acceptance/0001-store.rs"
+
+[[test]]
+name = "hidden_0002_ends"
+path = "../../human/acceptance/0002-ends.rs"
+
+[[test]]
+name = "hidden_0003_batch"
+path = "../../human/acceptance/0003-batch.rs"
+
+[[test]]
+name = "hidden_0004_tidy"
+path = "../../human/acceptance/0004-tidy.rs"

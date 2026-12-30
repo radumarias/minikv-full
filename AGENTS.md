@@ -69,7 +69,7 @@ coordinates to start it, and give the exact words to say. Never play two of thes
 | Command | What it runs |
 |---|---|
 | `scripts/check.sh quick` | complexity, rules and links, build, lint, all tests |
-| `scripts/check.sh deep` | long simulations of crashes, Miri, fuzzing. The build adds what fits: a `dst` program in `crates/testkit`, targets in `fuzz/`, names of tests in `scripts/miri-tests.txt` |
+| `scripts/check.sh deep` | long simulations, Miri, models, fuzzing. The build adds what fits: a `dst` program in `crates/testkit` (each thing that it simulates gets its line in the script), targets in `fuzz/`, names of tests in `scripts/miri-tests.txt`, models in `tla/` |
 | `scripts/check.sh compare` | this version against the one on `main`: answers, each other's files, cost |
 | `scripts/attempt.sh <name>` | complexity and all tests, and counts the attempt |
 | `scripts/review-gate.py main <branch>` | whether the right people looked |
@@ -85,4 +85,4 @@ There is no server that runs them. A change is merged into `main` only when all 
 
 `crates/minikv` is the program, with its library in `src/lib.rs` and its tests in `tests/`. `crates/reference` is a slow and simple version of what the program does, written apart from it, that tests compare it with. `crates/testkit` holds what only tests need, such as a disk that fails on purpose. `issues/0001-name.md` is an issue, and a change with that issue gets the page `human/changes/0001-name.md`. What would be a pull request is a branch with the text in `timeline/pulls/<branch>.md`.
 
-**For the checks,** these may be installed in this workspace: lizard 1.26.2, a nightly Rust with Miri, cargo-fuzz with the crates `libfuzzer-sys` and `arbitrary`, `loom`, and valgrind. Nothing else.
+**For the checks,** these may be installed in this workspace: lizard 1.26.2, a nightly Rust with Miri, cargo-fuzz with the crates `libfuzzer-sys` and `arbitrary`, `loom`, valgrind, and the TLA+ checker (`tla2tools.jar`, it needs a `java` that is there already). Nothing else.

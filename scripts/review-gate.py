@@ -30,7 +30,7 @@ ACCEPTED_WITH = ("human/contracts/", "human/changes/", "human/sources/", "human/
 
 
 def git(*args):
-    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, errors="replace", check=True).stdout
 
 
 def names(*args):

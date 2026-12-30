@@ -24,6 +24,11 @@ deep() {
     say "undefined behavior (Miri)"
     for t in $(cat scripts/miri-tests.txt); do MIRIFLAGS="-Zmiri-disable-isolation" cargo +nightly miri test -q -p minikv --test "$t"; done
   fi
+  # Models of what several computers agree on: each tla/<Name>.tla with its tla/<Name>.cfg.
+  if compgen -G "tla/*.cfg" >/dev/null; then
+    say "models (TLA+)"
+    for c in tla/*.cfg; do (cd tla && java -XX:+UseParallelGC -jar "${TLA_JAR:-$HOME/tla2tools.jar}" -workers 2 -metadir "$(mktemp -d)" -config "${c#tla/}" "$(basename "${c%.cfg}").tla"); done
+  fi
   if [[ -d fuzz ]]; then
     say "fuzzing, ${FUZZ_SECONDS:-20} seconds for each target"
     for t in $(cargo +nightly fuzz list); do cargo +nightly fuzz run "$t" -- -max_total_time="${FUZZ_SECONDS:-20}" -verbosity=0; done
