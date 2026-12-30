@@ -1910,7 +1910,7 @@ fn s11_damage_after_a_hard_life() {
 const LIMITED: &str = "trap '' XFSZ; ulimit -f";
 
 /// Criterion 8, with a real limit: no file may get bigger than that.
-// rule: S12 v1
+// rule: S12 v2
 #[test]
 fn s12_no_room_for_a_put_or_a_compact() {
     let room = Room::new();
@@ -1948,7 +1948,7 @@ fn s12_no_room_for_a_put_or_a_compact() {
 }
 
 /// Criterion 8 by the calls, with a disk that has no byte more than this.
-// rule: S12 v1
+// rule: S12 v2
 #[test]
 fn s12_a_full_disk_by_the_calls() {
     for seed in 0..60u64 {
@@ -1979,7 +1979,7 @@ fn s12_a_full_disk_by_the_calls() {
 }
 
 /// Calls that fail once, at any place, with kills and power cuts between them. What had its ok stays.
-// rule: S12 v1
+// rule: S12 v2
 #[test]
 fn s12_a_disk_that_refuses_at_any_call() {
     stories(1200, 50_000, &[Trouble::Refuse]);
@@ -1987,7 +1987,7 @@ fn s12_a_disk_that_refuses_at_any_call() {
 }
 
 /// After an error the same store answers what it had, and takes no more writes.
-// rule: S12 v1
+// rule: S12 v2
 #[test]
 fn s12_no_ok_after_an_error() {
     for at in 0..40 {
@@ -2019,7 +2019,7 @@ fn s12_no_ok_after_an_error() {
 }
 
 /// Answers that can't be printed.
-// rule: S12 v1
+// rule: S12 v2
 #[test]
 fn s12_stdout_is_full_gone_or_closed() {
     let room = Room::new();

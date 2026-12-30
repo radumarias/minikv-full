@@ -85,6 +85,10 @@
   "v1": {
    "hash": "e24198599db95ff8",
    "source": "store-yes"
+  },
+  "v2": {
+   "hash": "66f1b343531f1125",
+   "source": "tidy-yes"
   }
  },
  "S13": {
@@ -107,6 +111,10 @@
   "v2": {
    "hash": "a0fa7ab25ed2cc76",
    "source": "batch-yes"
+  },
+  "v3": {
+   "hash": "f273fe7fc0cf6881",
+   "source": "tidy-yes"
   }
  },
  "S16": {
@@ -119,6 +127,18 @@
   "v1": {
    "hash": "df3ae7f8bc2a0f5a",
    "source": "batch-yes"
+  }
+ },
+ "S18": {
+  "v1": {
+   "hash": "49723808c8a51e23",
+   "source": "tidy-yes"
+  }
+ },
+ "S19": {
+  "v1": {
+   "hash": "323baf2f3d252149",
+   "source": "tidy-yes"
   }
  },
  "CONTRACTS.md": {
@@ -137,6 +157,10 @@
   "v4": {
    "hash": "6e5ebb0e6f8d759c",
    "source": "batch-yes"
+  },
+  "v5": {
+   "hash": "53845d85609494fc",
+   "source": "tidy-yes"
   }
  },
  "store.md": {
@@ -151,6 +175,10 @@
   "v3": {
    "hash": "67c2d0abee8d13b7",
    "source": "batch-yes"
+  },
+  "v4": {
+   "hash": "435dfb6970659b79",
+   "source": "tidy-yes"
   }
  }
 }

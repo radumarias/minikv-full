@@ -9,6 +9,7 @@ The tests exist, but the agent that writes the code may not see them. For each c
 | [1. The store](../changes/0001-store.md) | `human/acceptance/0001-store.rs` | `9d0ee7a9c58a88634016732f308d387aaedff50a9a6b756ee323cfe1e14485a4` |
 | The same, corrected after the first build | the same | `f5d943dde12085c5055c7db0cd215db3566d058bb9785384f2ac7102ff2f971d` |
 | The same with [2. Keys that end by themselves](../changes/0002-ends.md): only comments differ, which name S1, S4, S5 and S7 at version 2 | the same | `e3a991f2a578d3ae70a692674c74acfe1683e1f36e0444931f11a5376042216a` |
+| The hidden tests of [1. The store](../changes/0001-store.md) with [4. The files stay small](../changes/0004-tidy.md): only comments differ, which name S12 at version 2 | `human/acceptance/0001-store.rs` | `d5c3f84cbac1ecc8ace66eab264fb56ae8bb42c9ba60b2862dc7cc3f7bde9ed2` |
 | [2. Keys that end by themselves](../changes/0002-ends.md) | `human/acceptance/0002-ends.rs` | `dd6c4e7b721da7d23764d0ffc48e0139a84d8966b9b4a234d19e647cb60e02c9` |
 | The same with [3. A batch](../changes/0003-batch.md): only comments differ, which name S15 at version 2. It joins in place of the one above | the same | `1a33202152004deeacc051e3c116c2e31b537146cae4735264b27ef6aa2fac51` |
 | [3. A batch that is all or nothing](../changes/0003-batch.md) | `human/acceptance/0003-batch.rs` | `b9fb4b2bab5a2a036fde2a573d1de5d74631abd6197aa7fcc21557fcccd761b8` |
