@@ -122,6 +122,10 @@ struct Inside {
     failed: bool,
     /// Milliseconds since `START`.
     clock: u64,
+    /// The most bytes that all files together had at any moment.
+    most: usize,
+    /// A write fails if all files together would have more bytes than that.
+    room: Option<usize>,
 }
 
 /// What the clock says at first, in milliseconds since 1970.
@@ -168,6 +172,23 @@ impl SimDisk {
         inside.files = inside.files.iter().map(|f| f.after_power_loss(random)).collect();
         inside.names = names.clone();
         inside.safe_names = names;
+    }
+
+    /// How many bytes all files together have.
+    pub fn size(&self) -> usize {
+        self.0.borrow().size()
+    }
+
+    /// The most that `size` was at any moment since the last time somebody asked.
+    pub fn take_most(&self) -> usize {
+        let mut inside = self.0.borrow_mut();
+        let now = inside.size();
+        std::mem::replace(&mut inside.most, now).max(now)
+    }
+
+    /// From now on there is room for so many bytes, or for any number of them.
+    pub fn set_room(&self, room: Option<usize>) {
+        self.0.borrow_mut().room = room;
     }
 
     /// The clock goes on. Nothing else moves it.
@@ -219,6 +240,10 @@ impl Inside {
         fails
     }
 
+    fn size(&self) -> usize {
+        self.names.values().map(|id| self.files[*id].now.len()).sum()
+    }
+
     fn file(&mut self, name: &str) -> Result<&mut File> {
         let id = *self.names.get(name).ok_or(ErrorKind::NotFound)?;
         Ok(&mut self.files[id])
@@ -256,9 +281,15 @@ impl Disk for SimDisk {
             let id = inside.files.len() - 1;
             inside.names.insert(name.into(), id);
         }
+        let before = inside.file(name)?.now.len();
+        let more = (at as usize + bytes.len()).saturating_sub(before);
+        if inside.room.is_some_and(|room| inside.size() + more > room) {
+            return Err(ErrorKind::StorageFull.into());
+        }
         // A write that fails has written a part.
         let part = if fails { bytes.len() / 2 } else { bytes.len() };
         inside.file(name)?.write(at as usize, &bytes[..part]);
+        inside.most = inside.most.max(inside.size());
         if fails { Err(failure()) } else { Ok(()) }
     }
 

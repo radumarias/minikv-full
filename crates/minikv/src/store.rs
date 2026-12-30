@@ -1,12 +1,14 @@
 //! The store: one file to which every write is added, and an index in memory that says where each value stands.
 //!
 //! A write is safe in two steps. First its records are added and synced. Then the older of the two pages at the
-//! beginning of the file is written anew, says that they count, and is synced. `layout.rs` has the bytes, and
+//! beginning of the file is written anew, says that they count, and is synced. If the file would get too big by that,
+//! a new and small one takes its place instead. `layout.rs` has the bytes, and
 //! `reading.rs` says what counts after a write that was cut short.
 
 use crate::index::Index;
 use crate::layout::{add_record, Entry, Next, Page, Place, PAGE, START};
-use crate::reading::{damaged, read, read_pages, value_at, Found};
+use crate::reading::{read_pages, value_at, Found};
+use std::collections::BTreeMap;
 use std::time::UNIX_EPOCH;
 use std::{fmt, io};
 
@@ -24,6 +26,11 @@ const NOTE_TEXT: &[u8] = b"This folder belongs to the program minikv, which keep
 Copy or move the whole folder, and change nothing in it by hand.\n";
 /// About as many bytes are copied or written at once.
 const PIECE: usize = 1 << 20;
+/// The file may have as many bytes more than twice what it has right after a compact.
+const SLACK: u64 = 2_000_000;
+
+/// The last entry of each key, out of those that are written together.
+type Latest<'a> = BTreeMap<&'a [u8], Entry<'a>>;
 
 /// One write without a time.
 #[derive(Clone, Debug, PartialEq)]
@@ -202,7 +209,7 @@ impl<D: Disk> Store<D> {
     // rule: S1 v2, S3 v1
     pub fn write(&mut self, changes: &[Change]) -> Result<u64, Error> {
         changes.iter().try_for_each(check)?;
-        self.or_never_again(|store| store.add(changes.iter().map(plain), Next::Loose))
+        self.or_never_again(|store| store.add(&changes.iter().map(plain).collect::<Vec<_>>(), Next::Loose))
     }
 
     /// The same as `write`, for writes that can have a time.
@@ -221,7 +228,7 @@ impl<D: Disk> Store<D> {
     fn add_timed(&mut self, writes: &[Write], next: Next) -> Result<u64, Error> {
         writes.iter().try_for_each(check_write)?;
         let now = self.disk.now();
-        self.or_never_again(|store| store.add(writes.iter().map(|write| timed(write, now)), next))
+        self.or_never_again(|store| store.add(&writes.iter().map(|write| timed(write, now)).collect::<Vec<_>>(), next))
     }
 
     /// Writes a new file with only what counts and puts it in the place of the old one.
@@ -230,7 +237,7 @@ impl<D: Disk> Store<D> {
         self.or_never_again(|store| {
             store.settle()?;
             store.look_at_the_clock();
-            store.replace(Self::write_new)
+            store.make_small()
         })
     }
 
@@ -239,11 +246,7 @@ impl<D: Disk> Store<D> {
     pub fn refresh(&mut self) -> Result<(), Error> {
         self.or_never_again(|store| {
             store.settled = false;
-            let len = store.disk.len(DATA)?;
-            let same = len == Some(store.found.len)
-                && store.found.now.end == store.found.len
-                && Some(read_pages(&store.disk)?) == store.found.pages;
-            if !same {
+            if !store.is_file_the_same()? {
                 store.look()?;
             }
             store.look_at_the_clock();
@@ -252,8 +255,14 @@ impl<D: Disk> Store<D> {
         .map(|_| ())
     }
 
+    /// Whether the file is still the one that this store knows.
+    fn is_file_the_same(&self) -> Result<bool, Error> {
+        let len = self.disk.len(DATA)?;
+        Ok(len == Some(self.found.len) && self.found.now.end == self.found.len && Some(read_pages(&self.disk)?) == self.found.pages)
+    }
+
     /// After an error nobody knows what is on the disk, so this store writes nothing any more. A new one looks again.
-    // rule: S12 v1
+    // rule: S12 v2
     fn or_never_again(&mut self, step: impl FnOnce(&mut Self) -> Result<u64, Error>) -> Result<u64, Error> {
         if self.failed {
             return Err(Error::Io(io::Error::other("an earlier write failed, so the store has to be opened again")));
@@ -263,22 +272,30 @@ impl<D: Disk> Store<D> {
         result
     }
 
-    /// `next` says how each of the entries belongs to the one after it.
-    // rule: S1 v2, S2 v1, S16 v1
-    fn add<'a>(&mut self, entries: impl ExactSizeIterator<Item = Entry<'a>> + Clone, next: Next) -> Result<u64, Error> {
-        if entries.len() == 0 {
+    /// `next` says how each of the entries belongs to the one after it, as long as they are added to the old file.
+    // rule: S1 v2, S2 v1, S16 v1, S18 v1
+    fn add(&mut self, entries: &[Entry], next: Next) -> Result<u64, Error> {
+        if entries.is_empty() {
             return Ok(self.number());
         }
         self.settle()?;
+        self.look_at_the_clock();
+        if !self.tidy_with(entries)? {
+            self.append(entries, next)?;
+        }
+        self.look_at_the_clock();
+        Ok(self.number())
+    }
+
+    fn append(&mut self, entries: &[Entry], next: Next) -> Result<(), Error> {
         let old = self.found.now;
         let (mut now, mut bytes, mut places) = (old, vec![], vec![]);
-        for (n, entry) in entries.clone().enumerate() {
-            let (at, from) = (now.end, bytes.len());
+        for (n, entry) in entries.iter().enumerate() {
             let next = if n + 1 == entries.len() { Next::None } else { next };
-            let sum = add_record(&mut bytes, now.sum, entry, next);
-            let len = bytes.len() - from;
-            places.push(entry.value.map(|_| Place { at, len, before: now.sum, end: entry.end }));
-            now = Page { number: now.number + 1, end: at + len as u64, sum };
+            let place = Place { at: now.end, len: entry.len() as usize, before: now.sum, end: entry.end };
+            let sum = add_record(&mut bytes, now.sum, *entry, next);
+            places.push(entry.value.map(|_| place));
+            now = Page { number: now.number + 1, end: now.end + entry.len(), sum };
         }
         let written = self.disk.write(DATA, old.end, &bytes).and_then(|()| self.disk.sync(DATA));
         if let Err(e) = written {
@@ -288,12 +305,38 @@ impl<D: Disk> Store<D> {
         }
         self.turn_page(now)?;
         self.found.len = now.end;
-        for (entry, place) in entries.zip(places) {
+        for (entry, place) in entries.iter().zip(places) {
             self.found.index.set(entry.key, place);
         }
         self.found.now = now;
-        self.look_at_the_clock();
-        Ok(now.number)
+        Ok(())
+    }
+
+    /// If the file would get too big with these entries, makes a new one with everything that is there after them. It
+    /// takes the place of the old one in one step, so all of the entries are there then or none. False if they still have
+    /// to be added to the old file: because it doesn't get too big, or because the new one can't be made.
+    // rule: S18 v1, S19 v1
+    fn tidy_with(&mut self, entries: &[Entry]) -> Result<bool, Error> {
+        let end = self.found.now.end + entries.iter().map(Entry::len).sum::<u64>();
+        // Most of the time this is all there is to do.
+        if end <= SLACK || end <= self.found.not_before {
+            return Ok(false);
+        }
+        let latest: Latest = entries.iter().map(|entry| (entry.key, *entry)).collect();
+        if end <= 2 * (START + self.found.index.bytes_with(&latest)) + SLACK {
+            return Ok(false);
+        }
+        match self.replace(&latest, self.number() + entries.len() as u64) {
+            // The old file is still there, if nobody but the disk says so.
+            Err(Error::Io(_)) if self.is_file_the_same()? => {
+                self.found.not_before = self.found.now.end + SLACK;
+                return Ok(false);
+            }
+            other => other?,
+        }
+        // A second try, because a write that is there but got no `ok` would be a pity.
+        self.disk.sync_folder().or_else(|_| self.disk.sync_folder())?;
+        Ok(true)
     }
 
     /// Writes the older or the damaged page anew. The other one stays as it is, in case this one is cut short.
@@ -321,14 +364,15 @@ impl<D: Disk> Store<D> {
     /// Before the first write: makes sure that what this store builds on is on the disk. An earlier program may have been
     /// killed or have failed after it wrote something, and a sync that went well since then proves nothing. So
     /// whatever got no `ok` for sure is written again.
-    // rule: S1 v2, S2 v1, S12 v1
+    // rule: S1 v2, S2 v1, S12 v2
     fn settle(&mut self) -> Result<(), Error> {
         if self.settled {
             return Ok(());
         }
         if self.found.pages.is_none() {
-            self.replace(Self::write_new)?;
+            self.make_small()?;
         } else {
+            self.take_away_what_is_left_over();
             self.disk.sync_folder()?;
         }
         self.write_note()?;
@@ -345,8 +389,9 @@ impl<D: Disk> Store<D> {
         };
         let newest = if first.number > second.number { first } else { second };
         if len > newest.end {
-            // Both pages were safe before anything was written there.
-            return if now == newest { self.cut_rest() } else { self.replace(Self::write_copy).map(|_| ()) };
+            // Both pages were safe before anything was written there. If whole records stand there, `get` may have shown
+            // them, so they can't be written again where they are: a loss of power could spoil them then.
+            return if now == newest { self.cut_rest() } else { self.make_small().map(|_| ()) };
         }
         if first == second {
             // So it is only in a new file, which got its name when it was safe.
@@ -373,14 +418,31 @@ impl<D: Disk> Store<D> {
         Ok(self.disk.sync_folder()?)
     }
 
-    /// Makes a new file, and gives it the name of the old one once it is safe. If anything fails before that, the old
-    /// one stays.
-    // rule: S6 v1, S12 v1
-    fn replace(&mut self, write: impl FnOnce(&mut Self) -> Result<Found, Error>) -> Result<u64, Error> {
+    /// A new file could have been left over by a program that was killed. It can be larger than all the rest.
+    // rule: S18 v1
+    fn take_away_what_is_left_over(&mut self) {
+        if let Ok(Some(_)) = self.disk.len(NEW) {
+            // If that isn't possible, it doesn't matter for this write.
+            let _ = self.disk.remove(NEW);
+        }
+    }
+
+    /// Makes a new file with only what counts.
+    // rule: S6 v1, S12 v2
+    fn make_small(&mut self) -> Result<u64, Error> {
+        self.replace(&Latest::new(), self.number())?;
+        self.disk.sync_folder()?;
+        Ok(self.number())
+    }
+
+    /// Makes a new file with everything that is there after the latest entries, and gives it the name of the old one once
+    /// it is safe. The name itself isn't safe yet then. If anything fails, the old file stays.
+    // rule: S6 v1, S12 v2, S19 v1
+    fn replace(&mut self, latest: &Latest, number: u64) -> Result<(), Error> {
         if self.disk.len(NEW)?.is_some() {
             self.disk.remove(NEW)?;
         }
-        let made = write(self).and_then(|new| Ok(self.disk.rename(NEW, DATA).map(|()| new)?));
+        let made = self.write_new(latest, number).and_then(|new| Ok(self.disk.rename(NEW, DATA).map(|()| new)?));
         match made {
             Ok(new) => self.found = new,
             Err(e) => {
@@ -388,51 +450,45 @@ impl<D: Disk> Store<D> {
                 return Err(e);
             }
         }
-        self.disk.sync_folder()?;
-        Ok(self.number())
+        Ok(())
     }
 
-    /// A file with only what counts.
-    fn write_new(&mut self) -> Result<Found, Error> {
-        let (mut now, mut index, mut bytes) = (Page { number: self.number(), ..Page::EMPTY }, Index::default(), vec![]);
-        let mut written = START;
-        for (key, place) in self.found.index.iter() {
-            let (at, from) = (now.end, bytes.len());
+    fn write_new(&mut self, latest: &Latest, number: u64) -> Result<Found, Error> {
+        let mut new = NewFile { now: Page { number, ..Page::EMPTY }, index: Index::default(), bytes: vec![], written: START };
+        for (key, place) in self.found.index.iter().filter(|(key, _)| !latest.contains_key(&key[..])) {
             let value = value_at(&self.disk, *place)?;
-            let sum = add_record(&mut bytes, now.sum, Entry { key, value: Some(&value), end: place.end }, Next::Loose);
-            let len = bytes.len() - from;
-            index.set(key, Some(Place { at, len, before: now.sum, end: place.end }));
-            now = Page { end: at + len as u64, sum, ..now };
-            if bytes.len() >= PIECE {
-                self.disk.write(NEW, written, &bytes)?;
-                written = now.end;
-                bytes.clear();
-            }
+            new.add(&mut self.disk, Entry { key, value: Some(&value), end: place.end })?;
         }
-        self.disk.write(NEW, written, &bytes)?;
-        self.finish_new(now, index)
-    }
-
-    /// A file with the same records, for those behind the end that the newest page names: `get` may have shown them, so
-    /// they can't be written again where they are. A loss of power could spoil them then.
-    fn write_copy(&mut self) -> Result<Found, Error> {
-        let now = self.found.now;
-        let mut at = START;
-        while at < now.end {
-            let len = PIECE.min((now.end - at) as usize);
-            let bytes = read(&self.disk, DATA, at, len)?;
-            if bytes.len() < len {
-                return Err(damaged("got shorter while it was read"));
-            }
-            self.disk.write(NEW, at, &bytes)?;
-            at += len as u64;
+        for entry in latest.values().filter(|entry| entry.value.is_some()) {
+            new.add(&mut self.disk, *entry)?;
         }
-        self.finish_new(now, self.found.index.clone())
-    }
-
-    fn finish_new(&mut self, now: Page, index: Index) -> Result<Found, Error> {
-        self.disk.write(NEW, 0, &[now.to_bytes(0), now.to_bytes(1)].concat())?;
+        self.disk.write(NEW, new.written, &new.bytes)?;
+        self.disk.write(NEW, 0, &[new.now.to_bytes(0), new.now.to_bytes(1)].concat())?;
         self.disk.sync(NEW)?;
-        Ok(Found::new(Some([Some(now); 2]), index, now, now.end))
+        Ok(Found::new(Some([Some(new.now); 2]), new.index, new.now, new.now.end))
+    }
+}
+
+/// A file that is being made, with one put for each key.
+struct NewFile {
+    now: Page,
+    index: Index,
+    /// What wasn't written yet, and where it goes.
+    bytes: Vec<u8>,
+    written: u64,
+}
+
+impl NewFile {
+    fn add(&mut self, disk: &mut impl Disk, entry: Entry) -> Result<(), Error> {
+        let place = Place { at: self.now.end, len: entry.len() as usize, before: self.now.sum, end: entry.end };
+        self.now.sum = add_record(&mut self.bytes, self.now.sum, entry, Next::Loose);
+        self.now.end += entry.len();
+        self.index.set(entry.key, Some(place));
+        if self.bytes.len() >= PIECE {
+            disk.write(NEW, self.written, &self.bytes)?;
+            self.written = self.now.end;
+            self.bytes.clear();
+        }
+        Ok(())
     }
 }

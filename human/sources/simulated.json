@@ -30,5 +30,13 @@
   "where": "the answer to the second proposal for issue 3",
   "at": "2026-12-30T01:10Z",
   "about": "A batch that is all or nothing, S16 and S17, and version 2 of S15: the guesses, the clashes, the criteria and the yes."
+ },
+ {
+  "id": "tidy-yes",
+  "who": "simulated",
+  "tool": "written answers",
+  "where": "the answer to the second proposal for issue 4",
+  "at": "2026-12-30T01:45Z",
+  "about": "The files stay small by themselves, S18 and S19, version 2 of S12 and version 3 of S15: the guesses, the clashes, the criteria and the yes."
  }
 ]

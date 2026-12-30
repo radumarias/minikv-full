@@ -86,6 +86,14 @@ pub(crate) struct Entry<'a> {
     pub end: Option<u64>,
 }
 
+impl Entry<'_> {
+    /// The bytes of its record.
+    pub(crate) fn len(&self) -> u64 {
+        let end = if self.end.is_some() { 8 } else { 0 };
+        (HEAD + end + self.key.len() + self.value.map_or(0, <[u8]>::len)) as u64
+    }
+}
+
 /// The first bytes of a record.
 #[derive(Clone, Copy)]
 pub(crate) struct Head {
@@ -159,7 +167,7 @@ impl Head {
 
 /// Adds a record to `bytes`. Returns its checksum.
 /// Without an end the bytes are the ones that the version before S14 writes.
-// rule: S14 v1, S15 v2, S16 v1
+// rule: S14 v1, S15 v3, S16 v1
 pub(crate) fn add_record(bytes: &mut Vec<u8>, before: u64, entry: Entry, next: Next) -> u64 {
     let kind = match entry {
         Entry { value: None, .. } => DEL,

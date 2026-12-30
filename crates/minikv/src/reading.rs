@@ -69,6 +69,9 @@ pub(crate) struct Found {
     complete: bool,
     /// How long the file is.
     pub len: u64,
+    /// This file couldn't be tidied, so nobody tries it again before it gets longer than that. Another file, or one that
+    /// was read anew, knows nothing of it.
+    pub not_before: u64,
 }
 
 impl Found {
@@ -77,7 +80,7 @@ impl Found {
     }
 
     pub(crate) fn new(pages: Option<[Option<Page>; 2]>, index: Index, now: Page, len: u64) -> Found {
-        Found { pages, index, now, complete: true, len }
+        Found { pages, index, now, complete: true, len, not_before: 0 }
     }
 
     /// Reads and checks the whole file.

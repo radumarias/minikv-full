@@ -1,0 +1,2 @@
+{"part": "tidy", "attempt": 1, "at": "2026-12-30T01:53:05Z", "seconds": 73, "built": true, "passed": 128, "failed": [], "highest_complexity": 10, "ok": true}
+{"part": "tidy", "attempt": 2, "at": "2026-12-30T02:17:23Z", "seconds": 88, "built": true, "passed": 130, "failed": [], "highest_complexity": 10, "ok": true}

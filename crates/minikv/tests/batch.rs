@@ -63,7 +63,7 @@ fn work(disk: &SimDisk) -> Result<u64, (u64, Error)> {
     Ok(last)
 }
 
-// rule: S16 v1, S2 v1, S12 v1
+// rule: S16 v1, S2 v1, S12 v2
 #[test]
 fn all_or_none_after_every_kind_of_trouble() {
     let whole = SimDisk::default();
@@ -100,7 +100,7 @@ fn all_or_none_after_every_kind_of_trouble() {
     }
 }
 
-// rule: S15 v2
+// rule: S15 v3
 #[test]
 fn a_store_of_a_first_version_that_was_killed() {
     let dir = tempdir().unwrap();
@@ -114,7 +114,7 @@ fn a_store_of_a_first_version_that_was_killed() {
     assert_eq!(say(dir.path(), "scan"), ("a\t3\nc\t4\nd\t5\ne\t6\n".into(), 0));
 }
 
-// rule: S15 v2, S16 v1
+// rule: S15 v3, S16 v1
 #[test]
 fn a_batch_with_one_line_leaves_the_same_as_a_put() {
     let (one, other) = (SimDisk::default(), SimDisk::default());
@@ -290,7 +290,7 @@ fn a_batch_that_is_killed() {
     println!("{all} times all of it, {none} times nothing");
 }
 
-// rule: S16 v1, S12 v1
+// rule: S16 v1, S12 v2
 #[test]
 fn a_batch_that_does_not_fit() {
     let dir = tempdir().unwrap();

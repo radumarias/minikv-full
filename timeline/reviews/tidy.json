@@ -1,0 +1,16 @@
+{
+ "commit": "e652264e591c498aefdc97076e1d20e063e4bcb5",
+ "risk": "medium",
+ "why_risk": "Every command that writes can now make a new file on its own and put it in the place of the old one. The steps for that are the ones of compact, and they were tried with a kill, a loss of power and a refusal at every call. There is no flag, because the user wants it always.",
+ "criticality": "high",
+ "why_criticality": "It replaces the file with the user's data, and what was replaced or deleted is gone after that. A mistake there could lose everything at once.",
+ "findings": [
+  "The finding of the first review is fixed: how long a store waits after a tidying that failed belongs to the file now, and is forgotten with it. The same trials again: the files never get over 2,208,705 bytes where 2,216,738 are allowed (after its own tidying, after another store tidied, and after a compact), and with the real program and a full disk not over 8,008,735 where 8,017,066 are allowed. The new tests cover each of these ways.",
+  "All 18 hidden tests of issue 4, all 33 of issue 2 and all 20 of issue 3 in their newest versions, and all 43 of issue 1 pass. Rules, complexity, lint and all ordinary tests are green. The hidden tests of issue 4 didn't see the finding of the first review.",
+  "For information: if the new file has its name already and the folder can't be synced twice in a row, the write ends with exit code 3 although only the tidying was in trouble. It can't be otherwise, since an ok would not be true, and docs/CHOICES.md says it.",
+  "Looked at and fine: damage that the tidying finds, what is left over from a killed command, times of keys, a batch of 95 MB, the three earlier versions on a tidied store (same scan, the next number), and a disk without a single free byte (exit code 3, nothing lost). A store with a million keys: a put takes 0.6 seconds, and 1.5 when it tidies.",
+  "Accepted texts that changed in this branch under the role human: human/contracts/store.md with the new S18 and S19, S12 at version 2 and S15 at version 3, store.toml, CONTRACTS.md, human/changes/0004-tidy.md, human/rules.json, human/sources/simulated.json and README.md, human/acceptance/0001-store.rs (only comments, five times the version of S12), and human/acceptance/COMMITMENT.md, which also promises corrected tests of issues 2 and 3."
+ ],
+ "person_needed": true,
+ "why_person": "It changes the code for the user's data, and from now on writes remove for good what was replaced or deleted."
+}

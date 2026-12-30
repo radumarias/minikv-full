@@ -9,8 +9,14 @@ The tests exist, but the agent that writes the code may not see them. For each c
 | [1. The store](../changes/0001-store.md) | `human/acceptance/0001-store.rs` | `9d0ee7a9c58a88634016732f308d387aaedff50a9a6b756ee323cfe1e14485a4` |
 | The same, corrected after the first build | the same | `f5d943dde12085c5055c7db0cd215db3566d058bb9785384f2ac7102ff2f971d` |
 | The same with [2. Keys that end by themselves](../changes/0002-ends.md): only comments differ, which name S1, S4, S5 and S7 at version 2 | the same | `e3a991f2a578d3ae70a692674c74acfe1683e1f36e0444931f11a5376042216a` |
+| The hidden tests of [1. The store](../changes/0001-store.md) with [4. The files stay small](../changes/0004-tidy.md): only comments differ, which name S12 at version 2 | `human/acceptance/0001-store.rs` | `d5c3f84cbac1ecc8ace66eab264fb56ae8bb42c9ba60b2862dc7cc3f7bde9ed2` |
 | [2. Keys that end by themselves](../changes/0002-ends.md) | `human/acceptance/0002-ends.rs` | `dd6c4e7b721da7d23764d0ffc48e0139a84d8966b9b4a234d19e647cb60e02c9` |
 | The same with [3. A batch](../changes/0003-batch.md): only comments differ, which name S15 at version 2. It joins in place of the one above | the same | `1a33202152004deeacc051e3c116c2e31b537146cae4735264b27ef6aa2fac51` |
+| The same with [4. The files stay small](../changes/0004-tidy.md): the comments name S12 at version 2 and S15 at version 3, and one check is corrected, see below. It joins in place of the ones above | the same | `57a63607eb037a5c4991acf5766d87f5bc472644a06b4a23abe25f626df520f2` |
 | [3. A batch that is all or nothing](../changes/0003-batch.md) | `human/acceptance/0003-batch.rs` | `b9fb4b2bab5a2a036fde2a573d1de5d74631abd6197aa7fcc21557fcccd761b8` |
+| The same with [4. The files stay small](../changes/0004-tidy.md): the comments name S12 at version 2 and S15 at version 3, and one check is corrected, see below. It joins in place of the one above | the same | `846e0e0d9561084581f11d9fc26a2aef55d4e4ca3e34e19d94022ed0b7ddad8b` |
+| [4. The files stay small by themselves](../changes/0004-tidy.md) | `human/acceptance/0004-tidy.rs` | `470704a88faf2932281e281db4a0f353f584e76f5f3cf099ef38e919063d5c54` |
 
 The correction: a helper of the tests stopped with an error of its own where the contract says that there is simply nothing to read. That made the tests of S11 red although the program was right. Four lines of the helper changed. No test was added, taken away or asks for anything else. The person can compare the two files, which the session that wrote them keeps.
+
+The correction in the tests of 2 and 3, made with change 4 and before any code of it: one check asked for a little more than the contract promises, so a right program could fail there by chance. The same few lines changed in both files. No test was added or taken away, and none asks for more than before. The person gets the reason and can compare the files, which the session that wrote them keeps.
