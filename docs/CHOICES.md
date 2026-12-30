@@ -36,7 +36,6 @@ What a contract left open and an agent decided on its own, with the reason. A pe
 | `nodes.rs`, `save` | A node with a history that has worked with nobody since its start doesn't save whom it has met | It may still find that the others have another history, and then its files have to be as they were |
 | `network.rs`, `REPEAT` | The same message comes again after 60 seconds | The contract says 10 at least, and a message each 10 seconds would fill a log |
 | `network.rs`, `run` | It listens for a moment, stops, reads the files, and listens again | So nothing is made if the address is taken, and no client waits for a node that is still reading |
-| `connections.rs`, `VALUE` | At most 4 `get` of one connection wait at once | Nobody knows how long a value is before it is found, and one client shouldn't fill the memory by not reading |
 | `connections.rs`, a client that ends | What it had sent before is still carried out | The contract allows it: the write is carried out soon |
 | `folder.rs`, `of_node` | The files of a node have other names, and `minikv.data` isn't there | So the versions before this one take the folder for a damaged store and end with exit code 3 |
 | `network.rs`, `hold` | `minikv.txt` says by a lock that a node runs on the folder | It is never replaced, and the lock goes away by itself with the program |
@@ -47,3 +46,4 @@ What a contract left open and an agent decided on its own, with the reason. A pe
 | `lines.rs`, `LONGEST_SWAP` | Only a line that begins with `swap ` can have 2,001,031 bytes | It has two values. 500 clients that each send one of them and never its end take about 1 GB, twice as much as with a `put` before |
 | `commands.rs`, `swap` | It makes no folder, and takes nothing away that a `compact` left over, if the answer is `no` | The contract says that nothing changes then |
 | `crates/testkit/src/order.rs`, `Search::reasons` | A write that nobody saw is tried only where it can be the reason for a `no` | With every one of them at every place there are too many orders to try |
+| `nodes/table.rs`, `Place` | The table knows how long each value is, and a `swap` reads the value only if OLD is as long | Otherwise a client could send very many short lines that each read a long value, and hold up all others. It takes 8 more bytes for each key |

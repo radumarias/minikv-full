@@ -19,6 +19,10 @@ After: `minikv <dir> swap K OLD NEW` stores NEW only if the value is still OLD, 
 
 **What it costs.** The other commands need as many instructions as before. A `swap` on a node costs a `put` or a `get`, and a look at the old value on the leader's own disk.
 
-**Failed attempts:** 0.
+**What the first review found.** Each `swap` made the one that leads read the whole present value, also if OLD had another length. So one client with 20,000 short lines about a value of 1,000,000 bytes held up everybody else for 11 seconds (N8). The table of a node knows the length of each value now, and the value is read only if OLD is as long. `many_a_swap_of_a_long_value` failed before that and passes now.
+
+The review also saw `a_long_look_holds_up_no_node` red once, and guessed that the port of the node was gone before it started. That can happen: a connection that goes out takes its port from the same ones, and then nobody can listen there. The tests of real nodes take ports now that the system gives to nobody. No test asks for less than before.
+
+**Failed attempts:** 1, the first build, with a hidden test for N8 that failed.
 
 **Undo:** the command and the line are the switch. Who doesn't use them gets the same answers and the same files as before, and a `swap` that worked leaves the same as a `put`.

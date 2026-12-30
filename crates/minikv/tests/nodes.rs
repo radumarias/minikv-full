@@ -363,6 +363,25 @@ fn clients_that_behave_badly() {
     assert_eq!(group.ask_all("get broken").1, "none");
 }
 
+/// Each of these lines is short, and the value that it misses is long.
+// rule: N8 v1, N13 v1
+#[test]
+fn many_a_swap_of_a_long_value() {
+    let group = Group::started(1);
+    let leader = group.leader();
+    assert!(group.ask(leader, &format!("put large {}", "v".repeat(1_000_000))).unwrap().starts_with("ok "));
+    number(&group.ask(leader, "put small 1").unwrap());
+    let mut busy = Client::new(&group.list[leader]).unwrap();
+    assert!(busy.send(&b"swap large x y\n".repeat(20_000)));
+    let mut other = Client::new(&group.list[leader]).unwrap();
+    let begin = Instant::now();
+    for _ in 0..20 {
+        assert_eq!(other.ask("get small").unwrap(), "value 1");
+    }
+    assert!(begin.elapsed() < seconds(2), "20 answers took {:?}", begin.elapsed());
+    assert!((0..20_000).all(|_| busy.answer().unwrap() == "no"));
+}
+
 /// The 501st connection takes the place of the one that was quiet for the longest time. This one waits only for 10 seconds.
 // rule: N8 v1
 #[test]

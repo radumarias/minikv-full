@@ -6,6 +6,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
@@ -15,10 +16,19 @@ pub struct Group {
     running: Vec<Option<Child>>,
 }
 
-/// Addresses on which nobody listens now.
+/// The system gives connections that go out a port from 32768 on, unless somebody has changed that. So a node could find its port
+/// taken by a client of another test, if it were one of those.
+const PORTS: std::ops::Range<u32> = 10_000..32_000;
+
+/// Addresses on which nobody listens now, and that nobody else gets by chance before a node listens there.
 pub fn free_addresses(count: usize) -> Vec<String> {
-    let all: Vec<TcpListener> = (0..count).map(|_| TcpListener::bind("127.0.0.1:0").unwrap()).collect();
-    all.iter().map(|l| l.local_addr().unwrap().to_string()).collect()
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    // Another program with tests that runs at the same time begins somewhere else.
+    let begin = std::process::id().wrapping_mul(7919);
+    let next = || PORTS.start + begin.wrapping_add(NEXT.fetch_add(1, SeqCst)) % PORTS.len() as u32;
+    let mut address = || format!("127.0.0.1:{}", next());
+    let is_free = |address: &String| TcpListener::bind(address).is_ok();
+    std::iter::repeat_with(&mut address).take(PORTS.len()).filter(is_free).take(count).collect()
 }
 
 /// `minikv <dir> node <args>`, with stderr in a file.

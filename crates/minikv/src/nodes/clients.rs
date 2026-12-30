@@ -122,15 +122,18 @@ impl<D: Disk> Node<D> {
     }
 
     /// Whether this is the value of the key behind all writes in the log, also those of which nobody knows yet whether they count. A
-    /// write that comes next counts only if all of them do, so this is right whenever it matters.
-    // rule: N13 v1
+    /// write that comes next counts only if all of them do, so this is right whenever it matters. The disk is read only if the length is
+    /// right. So a short line never costs a long value, and no client holds up the others with many of them.
+    // rule: N13 v1, N8 v1
     fn is_value(&mut self, key: &[u8], value: &[u8]) -> Result<bool, Error> {
         while self.table.next_ahead() <= self.journal.last() {
             let bytes = self.journal.get(self.table.next_ahead())?;
             self.table.look_ahead(&bytes)?;
         }
-        let Some(place) = self.table.place_ahead(key) else { return Ok(false) };
-        Ok(value_at(&self.journal, place)? == value)
+        match self.table.place_ahead(key).filter(|place| place.len as usize == value.len()) {
+            Some(place) => Ok(value_at(&self.journal, place.at)? == value),
+            None => Ok(false),
+        }
     }
 
     // rule: N3 v1
