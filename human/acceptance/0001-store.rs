@@ -668,7 +668,7 @@ fn stories(count: u64, first: u64, troubles: &[Trouble]) {
 // ================================================================ S1
 
 /// Criterion 1, first half.
-// rule: S1 v2
+// rule: S1 v3
 #[test]
 fn s1_a_killed_load_keeps_every_ok() {
     for round in 0..6u64 {
@@ -727,7 +727,7 @@ fn s1_a_killed_load_keeps_every_ok() {
 }
 
 /// The program is killed at any place, somebody looks, then the power goes: what was shown stays.
-// rule: S1 v2
+// rule: S1 v3
 #[test]
 fn s1_what_was_shown_or_answered_survives_the_power() {
     for seed in 0..1500u64 {
@@ -753,7 +753,7 @@ fn s1_what_was_shown_or_answered_survives_the_power() {
 }
 
 /// Each single write, with the power gone right after its answer.
-// rule: S1 v2
+// rule: S1 v3
 #[test]
 fn s1_the_power_goes_right_after_an_ok() {
     for seed in 5000..5400u64 {
@@ -895,7 +895,7 @@ fn s2_a_leftover_new_file_never_counts() {
 // ================================================================ S3, S4
 
 /// Criterion 2.
-// rule: S3 v1
+// rule: S3 v2
 #[test]
 fn s3_the_first_numbers_of_a_new_store() {
     let room = Room::new();
@@ -907,7 +907,7 @@ fn s3_the_first_numbers_of_a_new_store() {
     say(&dir, &["get", "bread"]).is(1, "");
 }
 
-// rule: S3 v1
+// rule: S3 v2
 #[test]
 fn s3_what_counts_and_what_does_not() {
     let room = Room::new();
@@ -1696,7 +1696,7 @@ fn milk_and_bread(room: &Room) -> PathBuf {
 }
 
 /// Criterion 7: any one byte.
-// rule: S11 v1
+// rule: S11 v2
 #[test]
 fn s11_any_one_byte_is_changed() {
     let room = Room::new();
@@ -1719,7 +1719,7 @@ fn s11_any_one_byte_is_changed() {
 }
 
 /// Criterion 7: cut at any place, emptied, removed.
-// rule: S11 v1
+// rule: S11 v2
 #[test]
 fn s11_cut_emptied_or_removed() {
     let room = Room::new();
@@ -1742,7 +1742,7 @@ fn s11_cut_emptied_or_removed() {
 }
 
 /// Every command, on a store that can't be read, and on one whose data file is gone.
-// rule: S11 v1
+// rule: S11 v2
 #[test]
 fn s11_every_command_tells() {
     let room = Room::new();
@@ -1772,7 +1772,7 @@ fn s11_every_command_tells() {
 }
 
 /// The small file for people: changed, emptied or removed, nothing wrong is said, and the next write makes a missing one again.
-// rule: S11 v1
+// rule: S11 v2
 #[test]
 fn s11_the_note_is_damaged() {
     let room = Room::new();
@@ -1823,7 +1823,7 @@ fn told_or_same(files: &BTreeMap<String, Vec<u8>>, sent: &[Change], what: &str) 
 }
 
 /// By the calls: one place, several places, and whole blocks, in stores of many shapes.
-// rule: S11 v1
+// rule: S11 v2
 #[test]
 fn s11_blocks_and_several_bytes_in_many_stores() {
     for seed in 0..40u64 {
@@ -1880,7 +1880,7 @@ fn s11_blocks_and_several_bytes_in_many_stores() {
 }
 
 /// A store that had power cuts and kills behind it, was written once more with an `ok`, and then gets damaged.
-// rule: S11 v1
+// rule: S11 v2
 #[test]
 fn s11_damage_after_a_hard_life() {
     for seed in 40_000..40_250u64 {
@@ -2057,7 +2057,7 @@ fn s12_stdout_is_full_gone_or_closed() {
 
 // ================================================================ S13
 
-// rule: S13 v1
+// rule: S13 v2
 #[test]
 fn s13_nothing_else_is_printed() {
     let room = Room::new();
@@ -2096,7 +2096,7 @@ fn s13_nothing_else_is_printed() {
     }
 }
 
-// rule: S13 v1
+// rule: S13 v2
 #[test]
 fn s13_no_help_and_no_version() {
     let room = Room::new();

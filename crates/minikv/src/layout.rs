@@ -3,7 +3,8 @@
 //! * Two pages of 4096 bytes. Each: the mark of this version (8 bytes), the number of the last write (8), where the
 //!   data ends (8), the checksum of all records up to there (8), which of the two pages it is (1), zeros, and in the
 //!   last 8 bytes the checksum of the page.
-//! * Then the records. Each: its checksum (8), which goes on from the one of the record before, 1 for a put, 2 for
+//! * Then the records. The first one is no write but a `Mark`: it says what number the store had with the records up to some byte.
+//!   It looks like the del of a key that nobody has. Files of the versions before S21 don't have it. Each record: its checksum (8), which goes on from the one of the record before, 1 for a put, 2 for
 //!   a del or 3 for a put that ends by itself, and 128 more for the last record of those that were written together or 64
 //!   more for one that counts only together with the next one, because both are from one batch (1),
 //!   the length of the key (2), the length of the value (4), only with a 3 the moment of the end in milliseconds since
@@ -59,7 +60,7 @@ impl Page {
     }
 
     /// Nothing if a single byte isn't as it was written.
-    // rule: S11 v1
+    // rule: S11 v2
     pub(crate) fn from_bytes(bytes: &[u8], which: usize) -> Option<Page> {
         let page = Page { number: number(&bytes[8..16]), end: number(&bytes[16..24]), sum: number(&bytes[24..32]) };
         (page.to_bytes(which) == bytes).then_some(page)
@@ -91,6 +92,39 @@ impl Entry<'_> {
     pub(crate) fn len(&self) -> u64 {
         let end = if self.end.is_some() { 8 } else { 0 };
         (HEAD + end + self.key.len() + self.value.map_or(0, <[u8]>::len)) as u64
+    }
+}
+
+/// The first record of a file says up to where the records stand that were there when the file was made, and what number the
+/// store had then. So each record behind them is known to be one write more, whatever else is damaged.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Mark {
+    pub number: u64,
+    pub end: u64,
+}
+
+const MARK_KEY: &[u8; 12] = b"minikv base ";
+/// The bytes of its record.
+pub(crate) const MARK_LEN: usize = HEAD + MARK_KEY.len() + 16;
+
+impl Mark {
+    /// The key that would be deleted.
+    pub(crate) fn key(self) -> Vec<u8> {
+        [&MARK_KEY[..], &self.number.to_le_bytes(), &self.end.to_le_bytes()].concat()
+    }
+
+    /// The bytes of the record at the beginning of a file, and its checksum.
+    pub(crate) fn to_record(self) -> (Vec<u8>, u64) {
+        let mut bytes = vec![];
+        let sum = add_record(&mut bytes, 0, Entry { key: &self.key(), value: None, end: None }, Next::Loose);
+        (bytes, sum)
+    }
+
+    /// Nothing if a single byte isn't as it was written.
+    pub(crate) fn from_record(bytes: &[u8]) -> Option<Mark> {
+        let (number_at, end_at) = (MARK_LEN - 16, MARK_LEN - 8);
+        let mark = Mark { number: number(bytes.get(number_at..end_at)?), end: number(bytes.get(end_at..MARK_LEN)?) };
+        (mark.to_record().0 == bytes).then_some(mark)
     }
 }
 
@@ -142,7 +176,7 @@ impl Head {
     }
 
     /// Whether these are the bytes of the record as they were written, right after what `before` covers.
-    // rule: S11 v1
+    // rule: S11 v2
     pub(crate) fn fits(self, before: u64, record: &[u8]) -> bool {
         checksum(before, &record[8..]) == self.sum
     }
@@ -167,7 +201,7 @@ impl Head {
 
 /// Adds a record to `bytes`. Returns its checksum.
 /// Without an end the bytes are the ones that the version before S14 writes.
-// rule: S14 v1, S15 v3, S16 v1
+// rule: S14 v1, S15 v4, S16 v1
 pub(crate) fn add_record(bytes: &mut Vec<u8>, before: u64, entry: Entry, next: Next) -> u64 {
     let kind = match entry {
         Entry { value: None, .. } => DEL,

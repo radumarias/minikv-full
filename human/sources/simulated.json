@@ -70,5 +70,13 @@
   "where": "the answer to the second proposal for issue 7",
   "at": "2026-12-30T11:07Z",
   "about": "Keys that end on nodes too, N14, version 3 of N4 and version 2 of N1, N3, N9 and N13: the guesses, the clashes, the criteria and the yes."
+ },
+ {
+  "id": "repair-yes",
+  "who": "simulated",
+  "tool": "written answers",
+  "where": "the answer to the third proposal for issue 8",
+  "at": "2026-12-30T14:33Z",
+  "about": "A damaged store that works again, S21 and S22, version 2 of S3, S11, S13 and S18, version 3 of S1 and N9, and version 4 of S15: the guesses, the clashes, the criteria and the yes."
  }
 ]

@@ -17,7 +17,7 @@ struct Input {
     cut: Option<u16>,
 }
 
-// rule: S11 v1
+// rule: S11 v2, S21 v1
 fuzz_target!(|input: Input| {
     let disk = SimDisk::default();
     let mut store = Store::open(disk.clone()).unwrap();
@@ -43,11 +43,19 @@ fuzz_target!(|input: Input| {
     }
     bytes.truncate(input.cut.map_or(usize::MAX, usize::from));
     disk.damage("minikv.data", Some(bytes));
-    match Store::open(disk) {
+    match Store::open(disk.clone()) {
         Ok(found) => {
             let values: Vec<_> = found.keys().into_iter().map(|k| found.get(&k).unwrap()).collect();
             assert_eq!((found.number(), found.keys(), values), (store.number(), store.keys(), right));
         }
-        Err(e) => assert!(matches!(e, Error::Damaged(_))),
+        Err(e) => {
+            assert!(matches!(e, Error::Damaged(_)));
+            // Whatever the file is, a repair refuses or leaves one that works.
+            if let Ok((mut repaired, lost)) = Store::repair(disk) {
+                assert!(lost.is_some());
+                let number = repaired.number();
+                assert_eq!(repaired.write(&[Change::Del(b"x".to_vec())]).unwrap(), number + 1);
+            }
+        }
     }
 });

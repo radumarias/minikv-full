@@ -7,7 +7,7 @@ fn put(key: &str, value: &str) -> Change {
     Change::Put(key.into(), value.into())
 }
 
-// rule: S2 v1, S4 v2, S6 v1, S11 v1, S14 v1, S16 v1, S20 v1
+// rule: S2 v1, S4 v2, S6 v1, S11 v2, S14 v1, S16 v1, S20 v1, S21 v1, S22 v1
 #[test]
 fn a_short_life() {
     let disk = SimDisk::default();
@@ -30,5 +30,8 @@ fn a_short_life() {
     let mut bytes = disk.bytes("minikv.data").unwrap();
     *bytes.last_mut().unwrap() ^= 1;
     disk.damage("minikv.data", Some(bytes));
-    assert!(matches!(Store::open(disk), Err(Error::Damaged(_))));
+    assert!(matches!(Store::open(disk.clone()), Err(Error::Damaged(_))));
+    let (store, lost) = Store::repair(disk).unwrap();
+    assert_eq!((store.number(), store.get(b"d").unwrap().unwrap()), (7, b"4".to_vec()));
+    assert!(lost.is_some());
 }

@@ -11,8 +11,8 @@ use std::io::{self, BufWriter, Read, Write as Output};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-const USAGE: &str = "type it like this: minikv <dir> put K V [ttl SECONDS] | swap K OLD NEW | del K | get K | scan | compact | load | batch | node ID ADDR,ADDR,...
-K has 1 to 1024 bytes, V, OLD and NEW have 0 to 1,000,000 bytes, SECONDS is a whole number from 1 to 1000000000, and `load` reads lines like `put K V`, `put K V ttl SECONDS`, `del K` and `compact`. `batch` reads the same but `compact`, and carries out all of them or none. `node` runs one node of a group: \
+const USAGE: &str = "type it like this: minikv <dir> put K V [ttl SECONDS] | swap K OLD NEW | del K | get K | scan | compact | repair | load | batch | node ID ADDR,ADDR,...
+K has 1 to 1024 bytes, V, OLD and NEW have 0 to 1,000,000 bytes, SECONDS is a whole number from 1 to 1000000000, and `load` reads lines like `put K V`, `put K V ttl SECONDS`, `del K` and `compact`. `batch` reads the same but `compact`, and carries out all of them or none. `repair` brings a damaged store back to the last write before the damage. `node` runs one node of a group: \
 each ADDR is host:port, there are at most 7, and ID is the place of this node in the list, counted from 0";
 
 /// A batch with more lines or more bytes is refused, so that a mistake in a script can't fill the memory.
@@ -71,13 +71,14 @@ enum Command {
     Get(Vec<u8>),
     Scan,
     Compact,
+    Repair,
     Load,
     Batch,
     /// The ID and the list, or what is wrong with them.
     Node(Result<(usize, Vec<String>), &'static str>),
 }
 
-// rule: S7 v2, S13 v1
+// rule: S7 v2, S13 v2
 fn understand(args: &[Vec<u8>]) -> Result<(PathBuf, Command), Stop> {
     let words: Vec<&[u8]> = args.iter().map(Vec::as_slice).collect();
     let what = match &words[..] {
@@ -96,11 +97,19 @@ fn command(words: &[&[u8]]) -> Option<Command> {
         [b"put" | b"del", ..] => Command::Write(simple_write(words)?),
         [b"swap", key, old, new] => Command::Swap(Swap { key: key.to_vec(), old: old.to_vec(), new: new.to_vec() }),
         [b"get", key] => Command::Get(key.to_vec()),
-        [b"scan"] => Command::Scan,
-        [b"compact"] => Command::Compact,
-        [b"load"] => Command::Load,
-        [b"batch"] => Command::Batch,
         [b"node", id, list] => Command::Node(which_node(id, list)),
+        [word] => return one_word(word),
+        _ => return None,
+    })
+}
+
+fn one_word(word: &[u8]) -> Option<Command> {
+    Some(match word {
+        b"scan" => Command::Scan,
+        b"compact" => Command::Compact,
+        b"repair" => Command::Repair,
+        b"load" => Command::Load,
+        b"batch" => Command::Batch,
         _ => return None,
     })
 }
@@ -168,6 +177,7 @@ fn carry_out_command(dir: &Path, command: Command, input: impl Read, out: &mut i
         Command::Write(what) => write(dir, out, |store| store.write_timed(&[what])),
         Command::Swap(what) => swap(dir, &what, out),
         Command::Compact => write(dir, out, Store::compact),
+        Command::Repair => repair(dir, out),
         Command::Batch => batch(dir, input, out),
         Command::Node(node) => {
             // What is wrong was told already.
@@ -199,7 +209,7 @@ impl Seen {
 }
 
 /// What a node that was stopped knows. The folder is locked.
-// rule: N9 v2
+// rule: N9 v3
 fn look_at_node(dir: &Path) -> Result<Seen, Stop> {
     // Only as long as it reads. Afterwards everything that it still needs is in a file that is open.
     let _held = match hold(dir, false) {
@@ -217,17 +227,21 @@ fn look_at_node(dir: &Path) -> Result<Seen, Stop> {
 }
 
 /// A folder that belongs to a node is no store for anybody else. The folder is locked.
-// rule: N9 v2
-fn open_to_write(dir: &Path) -> Result<Store<Folder>, Stop> {
+// rule: N9 v3
+fn to_write(dir: &Path) -> Result<Folder, Stop> {
     if is_of_node(dir) {
         let what = format!("the folder {} belongs to a node, and only the node writes there", dir.display());
         return Err(trouble(io::Error::other(what)));
     }
-    Ok(Store::open(Folder::new(dir, true))?)
+    Ok(Folder::new(dir, true))
+}
+
+fn open_to_write(dir: &Path) -> Result<Store<Folder>, Stop> {
+    Ok(Store::open(to_write(dir)?)?)
 }
 
 /// The store as it is now, or nothing if there is no such folder. Nobody has to wait for what comes after this.
-// rule: S1 v2, S8 v1, S9 v1
+// rule: S1 v3, S8 v1, S9 v1
 fn look(dir: &Path) -> Result<Option<Seen>, Stop> {
     if !is_there(dir).map_err(trouble)? {
         return Ok(None);
@@ -265,13 +279,33 @@ fn scan(dir: &Path, out: &mut impl Output) -> Result<u8, Stop> {
     Ok(0)
 }
 
-// rule: S1 v2, S9 v1
+// rule: S1 v3, S9 v1
 fn write(dir: &Path, out: &mut impl Output, step: impl FnOnce(&mut Store<Folder>) -> Result<u64, Error>) -> Result<u8, Stop> {
     make(dir).map_err(trouble)?;
     let number = {
         let _lock = lock(dir).map_err(trouble)?;
         step(&mut open_to_write(dir)?)?
     };
+    answer(out, &[number]).map_err(Stop::Answer)?;
+    Ok(0)
+}
+
+/// Makes no folder: without one there is nothing to repair.
+// rule: S21 v1, S22 v1, S9 v1
+fn repair(dir: &Path, out: &mut impl Output) -> Result<u8, Stop> {
+    if !is_there(dir).map_err(trouble)? {
+        return Err(trouble(io::Error::new(io::ErrorKind::NotFound, format!("there is no folder {}", dir.display()))));
+    }
+    make_names_safe(dir).map_err(trouble)?;
+    let (number, lost) = {
+        let _lock = lock(dir).map_err(trouble)?;
+        let (store, lost) = Store::repair(to_write(dir)?)?;
+        (store.number(), lost)
+    };
+    if let Some(lost) = lost {
+        // Before the answer, so that nobody has the one without the other. If nobody can read it, it is repaired all the same.
+        let _ = writeln!(io::stderr(), "minikv: {lost}");
+    }
     answer(out, &[number]).map_err(Stop::Answer)?;
     Ok(0)
 }

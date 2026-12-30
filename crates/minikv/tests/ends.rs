@@ -6,7 +6,7 @@ use program::*;
 use std::path::Path;
 use std::time::{Duration, Instant};
 use tempfile::tempdir;
-use testkit::{Fault, Random, SimDisk};
+use testkit::{first_version_reads, without_the_mark, Fault, Random, SimDisk};
 
 fn put(key: &str, value: &str) -> Write {
     Write::Plain(Change::Put(key.into(), value.into()))
@@ -149,7 +149,7 @@ fn seconds_that_are_not_allowed() {
     assert_eq!(Store::open(disk).unwrap().keys().len(), 0);
 }
 
-// rule: S1 v2, S2 v1, S14 v1
+// rule: S1 v3, S2 v1, S14 v1
 #[test]
 fn the_time_is_as_safe_as_the_value() {
     let work = |disk: &SimDisk| {
@@ -185,7 +185,7 @@ fn old_files() -> [(&'static str, Vec<u8>); 2] {
 }
 const OLD_SCAN: &str = "bread\t3 ttl 5\neggs\t6 ttl 1000\nempty\t\nmilk\t4\n";
 
-// rule: S15 v3
+// rule: S15 v4
 #[test]
 fn a_store_of_the_version_before() {
     let dir = tempdir().unwrap();
@@ -204,9 +204,9 @@ fn a_store_of_the_version_before() {
     assert_eq!(shown(&disk), "bread=3 ttl 5 eggs=6 ttl 1000 empty= milk=4", "none of its keys ends");
 }
 
-// rule: S15 v3
+// rule: S15 v4
 #[test]
-fn without_a_time_the_files_are_the_same_as_before() {
+fn without_a_time_an_earlier_version_goes_on_with_the_files() {
     let disk = SimDisk::default();
     let put = |key: &str, value: &str| Change::Put(key.into(), value.into());
     let del = |key: &str| Change::Del(key.into());
@@ -216,9 +216,13 @@ fn without_a_time_the_files_are_the_same_as_before() {
     }
     Store::open(disk.clone()).unwrap().compact().unwrap();
     step(&[put("milk", "4"), put("eggs", "6 ttl 1000"), del("nothing"), put("empty", "")]);
-    for (name, bytes) in old_files() {
-        assert!(disk.bytes(name).unwrap() == bytes, "{name}");
-    }
+    // But for the first record, which looks like a `del` to it, they are even the same as before.
+    let [(data, old), (note, text)] = old_files();
+    let new = disk.bytes(data).unwrap();
+    assert!(without_the_mark(&new) == old);
+    assert!(disk.bytes(note).unwrap() == text);
+    assert_eq!(first_version_reads(&new), first_version_reads(&old));
+    assert_eq!(first_version_reads(&new).unwrap().1.len(), 4);
     // Once the last key with a time is gone, a compact leaves no trace of it.
     let mut store = Store::open(disk.clone()).unwrap();
     store.write(&[put("a", "1")]).unwrap();

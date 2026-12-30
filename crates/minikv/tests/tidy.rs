@@ -57,7 +57,7 @@ fn too_big(values: usize) -> SimDisk {
     disk
 }
 
-// rule: S18 v1
+// rule: S18 v2
 #[test]
 fn the_same_megabyte_again_and_again() {
     let disk = SimDisk::default();
@@ -77,7 +77,7 @@ fn the_same_megabyte_again_and_again() {
     assert_eq!(store.compact().unwrap(), 60 + 39_000);
 }
 
-// rule: S18 v1
+// rule: S18 v2
 #[test]
 fn what_is_deleted_or_has_ended_takes_no_room() {
     let keys: Vec<String> = (0..100).map(|n| format!("key{n}")).collect();
@@ -110,7 +110,7 @@ fn what_is_deleted_or_has_ended_takes_no_room() {
     }
 }
 
-// rule: S18 v1, S16 v1
+// rule: S18 v2, S16 v1
 #[test]
 fn a_very_large_batch_with_the_same_key() {
     let disk = SimDisk::default();
@@ -133,7 +133,7 @@ fn before_a_tidy() -> SimDisk {
     disk
 }
 
-// rule: S19 v1, S1 v2, S2 v1, S16 v1, S12 v2
+// rule: S19 v1, S1 v3, S2 v1, S16 v1, S12 v2
 #[test]
 fn every_kind_of_trouble_while_it_tidies() {
     let writes = [put("big", b'z', 500_000), del("small"), put("new", b'n', 100_000)];
@@ -170,7 +170,7 @@ fn every_kind_of_trouble_while_it_tidies() {
     assert!(done_without >= 4, "a write is carried out although the new file can't be made");
 }
 
-// rule: S18 v1, S19 v1
+// rule: S18 v2, S19 v1
 #[test]
 fn whoever_is_killed_while_it_tidies_does_not_make_it_grow() {
     let disk = before_a_tidy();
@@ -237,7 +237,7 @@ fn goes_on_small(disk: &SimDisk, store: &mut Store<SimDisk>) {
     }
 }
 
-// rule: S18 v1, S19 v1
+// rule: S18 v2, S19 v1
 #[test]
 fn a_failure_is_forgotten_once_the_file_is_small() {
     // This store tidies by itself in the end.
@@ -269,7 +269,7 @@ fn a_failure_is_forgotten_once_the_file_is_small() {
 }
 
 /// The same with a `load` that stays open, whose own line or somebody else makes the file small.
-// rule: S18 v1, S19 v1
+// rule: S18 v2, S19 v1
 #[test]
 fn a_load_that_goes_on_after_a_failure() {
     let line = |n: usize| format!("put big {n}{}\n", "x".repeat(99_000));
@@ -301,7 +301,7 @@ fn a_load_that_goes_on_after_a_failure() {
     }
 }
 
-// rule: S19 v1, S11 v1
+// rule: S19 v1, S11 v2
 #[test]
 fn damage_that_the_tidying_finds() {
     for by_batch in [false, true] {
@@ -320,7 +320,7 @@ fn damage_that_the_tidying_finds() {
     }
 }
 
-// rule: S18 v1, S19 v1, S15 v3, S8 v1
+// rule: S18 v2, S19 v1, S15 v4, S8 v1
 #[test]
 fn a_big_store_of_an_earlier_version() {
     let disk = too_big(40);
@@ -364,7 +364,7 @@ fn most_during(dir: &Path, work: impl FnOnce()) -> u64 {
     })
 }
 
-// rule: S18 v1, S19 v1, S3 v1, S13 v1
+// rule: S18 v2, S19 v1, S3 v2, S13 v2
 #[test]
 fn all_day_long() {
     let dir = &tempdir().unwrap().path().join("shop");
@@ -411,7 +411,7 @@ fn a_new_file_that_can_not_be_made() {
     assert_eq!(say(dir.path(), "get a").0, "3\n");
 }
 
-// rule: S19 v1, S11 v1
+// rule: S19 v1, S11 v2
 #[test]
 fn a_load_that_finds_damage_while_it_tidies() {
     let dir = tempdir().unwrap();
@@ -442,7 +442,7 @@ fn a_load_that_finds_damage_while_it_tidies() {
     assert_eq!(say(dir.path(), "get big"), ("".into(), 3));
 }
 
-// rule: S19 v1, S1 v2, S2 v1, S18 v1
+// rule: S19 v1, S1 v3, S2 v1, S18 v2
 #[test]
 fn killed_at_any_moment() {
     let dir = &tempdir().unwrap().path().join("shop");
@@ -481,7 +481,7 @@ fn killed_at_any_moment() {
     assert!(most <= 10_000_000, "{most}");
 }
 
-// rule: S10 v1, S18 v1
+// rule: S10 v1, S18 v2
 #[test]
 fn a_hundred_thousand_keys_that_are_tidied() {
     let dir = tempdir().unwrap();

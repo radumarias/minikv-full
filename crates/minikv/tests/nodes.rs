@@ -178,7 +178,7 @@ fn the_time_goes_on_without_the_one_that_began_it() {
     assert_eq!(group.ask_all("get a").1, "none");
 }
 
-// rule: N14 v1, N9 v2
+// rule: N14 v1, N9 v3
 #[test]
 fn a_stopped_node_and_keys_that_end() {
     let mut group = Group::started(1);
@@ -597,7 +597,7 @@ fn who_reads_nothing_takes_little_room() {
     assert!(memory < 130_000, "{memory} kB for {} clients", many.len());
 }
 
-// rule: N9 v2, N13 v2
+// rule: N9 v3, N13 v2
 #[test]
 fn the_folder_belongs_to_the_node() {
     let mut group = Group::started(3);
@@ -613,7 +613,7 @@ fn the_folder_belongs_to_the_node() {
             assert_eq!(say(&dir, "get milk"), (String::new(), 3));
             assert_eq!(say(&dir, "scan"), (String::new(), 3));
         }
-        for command in ["put a 1", "put a 1 ttl 5", "del a", "compact", "swap milk 2 3", "swap milk 1 3", "swap a 1 2"] {
+        for command in ["put a 1", "put a 1 ttl 5", "del a", "compact", "repair", "swap milk 2 3", "swap milk 1 3", "swap a 1 2"] {
             let before = files(&dir);
             assert_eq!(say(&dir, command), (String::new(), 3), "{command}");
             assert!(!stopped || files(&dir) == before);
@@ -630,7 +630,7 @@ fn the_folder_belongs_to_the_node() {
     assert_eq!(files(&dir).iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["minikv.node", "minikv.txt"]);
 }
 
-// rule: N9 v2, N3 v2
+// rule: N9 v3, N3 v2
 #[test]
 fn writes_of_which_nobody_is_sure() {
     let mut group = Group::started(3);
@@ -650,7 +650,7 @@ fn writes_of_which_nobody_is_sure() {
 }
 
 /// Somebody looks at the folder in peace, and the node starts all the same.
-// rule: N9 v2, N10 v1
+// rule: N9 v3, N10 v1
 #[test]
 fn a_long_look_holds_up_no_node() {
     let mut group = Group::started(1);
@@ -669,7 +669,7 @@ fn a_long_look_holds_up_no_node() {
     assert!(out.stdout == right.as_bytes());
 }
 
-// rule: N9 v2
+// rule: N9 v3
 #[test]
 fn an_ordinary_store_is_no_node() {
     let group = Group::new(1);

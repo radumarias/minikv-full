@@ -59,6 +59,7 @@ mod store {
     }
     fn _store_calls<D: Disk>() {
         let _: fn(D) -> Result<Store<D>, Error> = Store::<D>::open;
+        let _: fn(D) -> Result<(Store<D>, Option<String>), Error> = Store::<D>::repair;
         let _: fn(&Store<D>) -> u64 = Store::<D>::number;
         let _: fn(&Store<D>, &[u8]) -> Result<Option<Vec<u8>>, Error> = Store::<D>::get;
         let _: fn(&Store<D>) -> Vec<Vec<u8>> = Store::<D>::keys;
@@ -76,6 +77,7 @@ mod store {
         let _: fn(&mut T, &str, u64) -> std::io::Result<()> = T::cut;
         let _: fn(&mut T, &str) -> std::io::Result<()> = T::sync;
         let _: fn(&mut T, &str, &str) -> std::io::Result<()> = T::rename;
+        let _: fn(&mut T, &str, &str) -> std::io::Result<()> = T::link;
         let _: fn(&mut T, &str) -> std::io::Result<()> = T::remove;
         let _: fn(&mut T) -> std::io::Result<()> = T::sync_folder;
         let _: fn(&T) -> u64 = T::now;

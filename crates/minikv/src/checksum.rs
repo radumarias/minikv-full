@@ -47,17 +47,29 @@ pub(crate) fn checksum(before: u64, bytes: &[u8]) -> u64 {
     !sum
 }
 
+/// What `before` must have been if the checksum of it and these bytes is `after`.
+pub(crate) fn before(after: u64, bytes: &[u8]) -> u64 {
+    // The highest byte says which entry of the table was used last.
+    let mut which = [0; 256];
+    (0..256).for_each(|b| which[(TABLES[0][b] >> 56) as usize] = b as u64);
+    !bytes.iter().rev().fold(!after, |sum, byte| {
+        let used = which[(sum >> 56) as usize];
+        (sum ^ TABLES[0][used as usize]) << 8 | (used ^ u64::from(*byte))
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::checksum;
+    use super::{before, checksum};
 
-    // rule: S11 v1
+    // rule: S11 v2, S21 v1
     #[test]
     fn is_the_known_one_and_goes_on() {
         assert_eq!(checksum(0, b"123456789"), 0x995d_c9bb_df19_39fa);
         let text = b"whatever comes, in pieces of any length";
         for cut in 0..text.len() {
             assert_eq!(checksum(checksum(0, &text[..cut]), &text[cut..]), checksum(0, text));
+            assert_eq!(before(checksum(0, text), &text[cut..]), checksum(0, &text[..cut]));
         }
     }
 }

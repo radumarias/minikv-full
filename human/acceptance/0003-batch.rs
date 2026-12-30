@@ -542,15 +542,67 @@ fn fine<T>(result: Result<T, Error>) -> T {
     result.unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// One number for all files, their names and every byte.
-fn fingerprint(files: &BTreeMap<String, Vec<u8>>) -> u64 {
-    let mut sum = 0xcbf2_9ce4_8422_2325u64;
-    for (name, bytes) in files {
-        for b in name.bytes().chain((bytes.len() as u64).to_le_bytes()).chain(bytes.iter().copied()) {
-            sum = (sum ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
-        }
+fn crc(before: u64, bytes: &[u8]) -> u64 {
+    static TABLE: std::sync::OnceLock<Vec<u64>> = std::sync::OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let step = |v: u64| if v & 1 == 1 { (v >> 1) ^ 0xc96c_5795_d787_0f42 } else { v >> 1 };
+        (0..256).map(|b| (0..8).fold(b, |v, _| step(v))).collect()
+    });
+    !bytes.iter().fold(!before, |sum, b| (sum >> 8) ^ table[((sum ^ u64::from(*b)) & 255) as usize])
+}
+
+/// Reads a file as an earlier version does: the first one, or with `times` the one that knows keys that end, and when it is now.
+/// Nothing if it would call the file damaged.
+fn as_an_earlier_version(bytes: &[u8], times: Option<u64>) -> Option<(u64, Map)> {
+    let number = |at: usize, len: usize| bytes[at..at + len].iter().rev().fold(0u64, |all, b| all << 8 | u64::from(*b));
+    if bytes.len() < 8192 {
+        return None;
     }
-    sum
+    let mut pages = vec![];
+    for which in 0..2 {
+        let at = which * 4096;
+        let right = bytes[at..].starts_with(b"minikv 1")
+            && bytes[at + 32] == which as u8
+            && bytes[at + 33..at + 4088].iter().all(|b| *b == 0)
+            && crc(0, &bytes[at..at + 4088]) == number(at + 4088, 8);
+        pages.push(right.then(|| (number(at + 8, 8), number(at + 16, 8), number(at + 24, 8)))?);
+    }
+    let (count, end, last) = *pages.iter().max_by_key(|page| page.0)?;
+    let (mut at, mut sum, mut map) = (8192, 0, Map::new());
+    while at < bytes.len() {
+        if at + 15 > bytes.len() {
+            return None;
+        }
+        let (kind, key, value) = (bytes[at + 8] & 127, number(at + 9, 2) as usize, number(at + 11, 4) as usize);
+        let head = if kind == 3 { 23 } else { 15 };
+        let to = at + head + key + value;
+        let fits = (1..=1024).contains(&key) && value <= 1_000_000 && (kind == 1 || kind == 2 && value == 0 || kind == 3 && times.is_some()) && to <= bytes.len();
+        if !fits || crc(sum, &bytes[at + 8..to]) != number(at, 8) {
+            return None;
+        }
+        sum = number(at, 8);
+        let name = bytes[at + head..at + head + key].to_vec();
+        match kind {
+            3 if times.is_some_and(|now| number(at + 15, 8) <= now) => map.remove(&name),
+            1 | 3 => map.insert(name, bytes[at + head + key..to].to_vec()),
+            _ => map.remove(&name),
+        };
+        at = to;
+    }
+    (at as u64 == end && sum == last).then_some((count, map))
+}
+
+/// An earlier version can read these files and go on with them, and shows the same: the first one, or with `times` the one that
+/// knows keys that end, and when it is now.
+#[track_caller]
+fn goes_on_before(files: &BTreeMap<String, Vec<u8>>, times: Option<u64>, what: &str) {
+    assert_eq!(files.keys().map(String::as_str).collect::<Vec<_>>(), ["minikv.data", "minikv.txt"], "{what}");
+    let (number, map) = as_an_earlier_version(&files["minikv.data"], times).unwrap_or_else(|| panic!("{what}: the version before calls it damaged"));
+    let sim = Sim::with(files);
+    sim.0.borrow_mut().clock = times.unwrap_or(sim.clock());
+    let store = open(&sim);
+    assert_eq!(number, store.number(), "{what}: the number");
+    assert!(map == fine(holds(&store)), "{what}: the version before shows something else");
 }
 
 fn plain_changes(dice: &mut Dice) -> Vec<Change> {
@@ -610,16 +662,13 @@ fn files_in(dir: &Path) -> BTreeMap<String, Vec<u8>> {
     picture(dir).iter().map(|(path, bytes)| (name(path), bytes.clone().unwrap())).collect()
 }
 
-/// The same commands as a person would type them, and a fingerprint of the files after each.
-fn plain_commands(dir: &Path) -> Vec<u64> {
-    PLAIN_COMMANDS
-        .iter()
-        .map(|args| {
-            let said = if args[0] == "load" { load(dir, PLAIN_LINES) } else { say(dir, args) };
-            assert_eq!((said.code, said.err.as_str()), (0, ""), "{args:?}");
-            fingerprint(&files_in(dir))
-        })
-        .collect()
+/// The same commands as a person would type them, and after each of them an earlier version can go on.
+fn plain_commands(dir: &Path) {
+    for args in PLAIN_COMMANDS {
+        let said = if args[0] == "load" { load(dir, PLAIN_LINES) } else { say(dir, args) };
+        assert_eq!((said.code, said.err.as_str()), (0, ""), "{args:?}");
+        goes_on_before(&files_in(dir), None, &format!("{args:?}"));
+    }
 }
 
 /// The same with times: `write_timed`, compacts, new starts, and a clock that goes on.
@@ -646,9 +695,6 @@ fn timed_life(sim: &Sim, seed: u64) {
     }
 }
 
-// Made by the first version: a fingerprint of the files after each life and after each command.
-const LIVES: [u64; 24] = [0x691ad783658c7d9d, 0x282753e8ee95c29b, 0xa9074b3cc5a9b06a, 0x2903fc008e9a5814, 0xf11529dc4b5ecb21, 0x0334ab78311536c9, 0x7bbc7ae1af2cc822, 0xc1a3e2ab716204fa, 0xa8f8d2450c99af85, 0x787935d3c2a5879c, 0x033825f3dfede143, 0x415eae01b192677c, 0x5d4a04403bb7837f, 0x198547da7bcae270, 0x50caa238207b65a5, 0x9106829ec791760b, 0xeee0bbf7f1cd1219, 0x75e1408d33d4e461, 0xd60efd4ccda58959, 0x9e05f4c7061ba6c5, 0xff95dd6b3db68234, 0x3d6ea7cedd4a2023, 0x09df44b856afb534, 0x0e3d839bc10ee6f3];
-const AFTER_COMMANDS: [u64; 14] = [0xb9f0bfe0bb904b5f, 0x2c4324bce4781b82, 0x15b457108e55b153, 0x54fe2c9f8e0ee178, 0xa430aad6baf88274, 0xd2929c891caac864, 0xd2929c891caac864, 0x2e323ad4e2fdf42e, 0x373ba56655aa19ee, 0x373ba56655aa19ee, 0xfcd719be52747edb, 0x147acbbcde55e1be, 0x6b4f0347c3873cc4, 0x92414b5aecfb5fd8];
 /// Files, the number of the last write, and what `scan` prints, as the version before says it.
 #[allow(clippy::type_complexity)]
 const OLD: &[(&[(&str, usize, &[(usize, &str)])], u64, &str)] = &[
@@ -664,7 +710,6 @@ const OLD: &[(&[(&str, usize, &[(usize, &str)])], u64, &str)] = &[
 ];
 
 // Made by the second version.
-const TIMED_LIVES: [u64; 24] = [0x8db43e16fa92fd2a, 0x091701366b374c74, 0x632b54adb6fd70e3, 0xde6c1079247fa48f, 0x074479490db6b9ec, 0xb03ca2b61be91ca1, 0x025a0cac2bebbf83, 0xa222a2dd540dc05e, 0x8dfc8eeec015aadb, 0x5acc4b32bdd98b0b, 0xf9b7aae4f28a1c72, 0xa18d53a83c569d96, 0xbd699bdfebee808c, 0x118e4fe5e160a60e, 0x3d4350acdae6904f, 0x7580a870e056f67d, 0x5464016fe2266778, 0xea5e5128912c54ef, 0xfab2dcce2b833423, 0xc0b1c537feda520b, 0xb22f9ed3c65d631e, 0x9836396b7feb4177, 0x7493eaec0ea3a653, 0x4718f2b9d6b94af5];
 /// Files of the second version, most of them killed in the middle of a write of five. Then as in `OLD`.
 #[allow(clippy::type_complexity)]
 const OLD_TIMED: &[(&[(&str, usize, &[(usize, &str)])], u64, &str)] = &[
@@ -957,7 +1002,7 @@ fn lay_down(dir: &Path, files: &[(&str, usize, &[(usize, &str)])]) {
 // ================================================================ S16
 
 /// Criterion 1.
-// rule: S16 v1, S3 v1, S13 v1
+// rule: S16 v1, S3 v2, S13 v2
 #[test]
 fn s16_a_customer_moves() {
     let room = Room::new();
@@ -1066,7 +1111,7 @@ fn s16_stopped_at_every_call() {
     }
 }
 
-// rule: S16 v1, S1 v2, S2 v1
+// rule: S16 v1, S1 v3, S2 v1
 #[test]
 fn s16_stories_with_kills_and_power_cuts() {
     stories(1500, 0, &[Trouble::Kill, Trouble::Power]);
@@ -1215,7 +1260,7 @@ fn s16_the_times_begin_together() {
 }
 
 /// By the calls: numbers, limits, the empty batch, and what goes on after an error.
-// rule: S16 v1, S3 v1, S7 v2
+// rule: S16 v1, S3 v2, S7 v2
 #[test]
 fn s16_the_calls() {
     let sim = Sim::new(1);
@@ -1460,7 +1505,7 @@ fn s17_lines_like_those_of_a_load() {
 // ================================================================ S9, S11, S15
 
 /// Ten batches at once in a new folder: each is there whole, and its numbers stand together.
-// rule: S9 v1, S16 v1, S3 v1
+// rule: S9 v1, S16 v1, S3 v2
 #[test]
 fn s9_ten_batches_at_once() {
     let room = Room::new();
@@ -1492,7 +1537,7 @@ fn s9_ten_batches_at_once() {
 }
 
 /// A store with a batch in it, and its bytes changed or cut: all of what was answered, or that it is damaged. Never a part of the batch.
-// rule: S11 v1, S16 v1
+// rule: S11 v2, S16 v1
 #[test]
 fn s11_a_damaged_batch_is_told() {
     for (seed, last) in [(0, 1), (1, 2), (2, 5), (3, 5)] {
@@ -1543,7 +1588,7 @@ fn s11_a_damaged_batch_is_told() {
 }
 
 /// Criterion 8: files of both earlier versions, also those that they left behind when they were killed in the middle of a write.
-// rule: S15 v3, S16 v1
+// rule: S15 v4, S16 v1
 #[test]
 fn s15_old_stores_and_a_batch() {
     let room = Room::new();
@@ -1573,19 +1618,19 @@ fn s15_old_stores_and_a_batch() {
     }
 }
 
-/// Who says no `batch`, or one with a single line, gets the same files as from the versions before, byte by byte.
-// rule: S15 v3
+/// If nobody says `batch`, or only one with a single line, the versions before can go on with the files.
+// rule: S15 v4
 #[test]
 fn s15_the_same_files_without_a_batch() {
     let room = Room::new();
-    assert_eq!(plain_commands(&room.at("shop")), AFTER_COMMANDS);
+    plain_commands(&room.at("shop"));
     for seed in 0..24u64 {
         let sim = Sim::new(seed);
         plain_life(&sim, seed, |store, changes| store.write(changes));
-        assert_eq!(fingerprint(&sim.files()), LIVES[seed as usize], "life {seed}");
+        goes_on_before(&sim.files(), None, &format!("life {seed}"));
         let sim = Sim::new(seed);
         timed_life(&sim, seed);
-        assert_eq!(fingerprint(&sim.files()), TIMED_LIVES[seed as usize], "life {seed} with times");
+        goes_on_before(&sim.files(), Some(sim.clock()), &format!("life {seed} with times"));
         // One by one, as batches and as single writes.
         let (one, two) = (Sim::new(seed), Sim::new(seed));
         let mut dice = Dice(seed);

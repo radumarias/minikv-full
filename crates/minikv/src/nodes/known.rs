@@ -11,7 +11,7 @@ pub(crate) struct Known<D: Disk> {
 
 impl<D: Disk> Known<D> {
     /// Changes no file. The clock of this computer says which keys have ended by now.
-    // rule: N9 v2, N11 v1, N14 v1
+    // rule: N9 v3, N11 v1, N14 v1
     pub(crate) fn open(disk: D) -> Result<Self, Error> {
         let (journal, mut table) = Journal::read(disk)?;
         table.forget_ended(journal.clock());
@@ -19,7 +19,7 @@ impl<D: Disk> Known<D> {
     }
 
     /// Whether clients sent writes that this node has, and it doesn't know whether more than half have them.
-    // rule: N9 v2
+    // rule: N9 v3
     pub(crate) fn has_newer(&self) -> Result<bool, Error> {
         for place in self.table.done + 1..=self.journal.last() {
             let bytes = self.journal.get(place)?;
@@ -31,12 +31,12 @@ impl<D: Disk> Known<D> {
         Ok(false)
     }
 
-    // rule: N9 v2
+    // rule: N9 v3
     pub(crate) fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, Error> {
         self.table.place(key).map(|place| value_at(&self.journal, place)).transpose()
     }
 
-    // rule: N9 v2
+    // rule: N9 v3
     pub(crate) fn keys(&self) -> Vec<Vec<u8>> {
         self.table.keys().into_iter().cloned().collect()
     }

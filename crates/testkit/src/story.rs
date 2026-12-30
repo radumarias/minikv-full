@@ -48,13 +48,13 @@ fn after(writes: &[(Write, u64)], now: u64) -> BTreeMap<Vec<u8>, Vec<u8>> {
 }
 
 /// Tells the story of this seed. The error says what was wrong with the store.
-// rule: S1 v2, S2 v1, S3 v1, S6 v1, S12 v2, S14 v1, S16 v1, S20 v1
+// rule: S1 v3, S2 v1, S3 v2, S6 v1, S12 v2, S14 v1, S16 v1, S20 v1
 pub fn story(seed: u64) -> Result<Told, String> {
     tell(seed, false)
 }
 
 /// The same with values so large that the files get too big again and again.
-// rule: S18 v1, S19 v1
+// rule: S18 v2, S19 v1
 pub fn story_of_large_values(seed: u64) -> Result<Told, String> {
     tell(seed, true)
 }

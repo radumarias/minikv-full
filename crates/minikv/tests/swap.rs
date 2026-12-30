@@ -21,7 +21,7 @@ fn start_swap(dir: &Path, words: [&str; 3]) -> Child {
     command(dir, &[b"swap", words[0].as_bytes(), words[1].as_bytes(), words[2].as_bytes()]).spawn().unwrap()
 }
 
-// rule: S20 v1, S3 v1
+// rule: S20 v1, S3 v2
 #[test]
 fn the_example_of_the_user() {
     let home = tempdir().unwrap();
@@ -192,7 +192,7 @@ fn four_programs_count_together() {
 }
 
 /// Whatever happens at whichever call: the old value or the new one is there, and the new one if there was an `ok`.
-// rule: S20 v1, S1 v2, S2 v1, S12 v2
+// rule: S20 v1, S1 v3, S2 v1, S12 v2
 #[test]
 fn trouble_at_every_call() {
     let free = |disk: &SimDisk| Store::open(disk.clone()).unwrap().write(&[put("other", "x"), put("seat", "free")]).unwrap();
@@ -233,7 +233,7 @@ fn trouble_at_every_call() {
     assert!(kept > 0 && done > 0);
 }
 
-// rule: S20 v1, S1 v2, S2 v1
+// rule: S20 v1, S1 v3, S2 v1
 #[test]
 fn killed_with_kill_9() {
     let dir = tempdir().unwrap();
@@ -251,7 +251,7 @@ fn killed_with_kill_9() {
     assert_eq!(say(dir.path(), "compact").0, format!("ok {}\n", n + 1));
 }
 
-// rule: S20 v1, S11 v1
+// rule: S20 v1, S11 v2
 #[test]
 fn a_damaged_store_says_neither() {
     let dir = tempdir().unwrap();
@@ -271,7 +271,7 @@ fn a_damaged_store_says_neither() {
     assert!(before.len() == 2 && files(dir.path()).len() == 1);
 }
 
-// rule: S20 v1, S18 v1
+// rule: S20 v1, S18 v2
 #[test]
 fn swaps_keep_the_files_small() {
     let disk = SimDisk::default();

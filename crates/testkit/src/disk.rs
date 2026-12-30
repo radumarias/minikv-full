@@ -7,7 +7,7 @@
 use crate::Random;
 use minikv::store::Disk;
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Error, ErrorKind, Result};
 use std::rc::Rc;
 
@@ -201,6 +201,11 @@ impl SimDisk {
         self.0.borrow_mut().clock = milliseconds;
     }
 
+    /// What `set_clock` would have to say for the present time.
+    pub fn clock(&self) -> u64 {
+        self.0.borrow().clock
+    }
+
     /// The bytes of a file as a program sees them now.
     pub fn bytes(&self, name: &str) -> Option<Vec<u8>> {
         let inside = self.0.borrow();
@@ -241,7 +246,8 @@ impl Inside {
     }
 
     fn size(&self) -> usize {
-        self.names.values().map(|id| self.files[*id].now.len()).sum()
+        // A file with two names takes its room once.
+        self.names.values().collect::<BTreeSet<_>>().into_iter().map(|id| self.files[*id].now.len()).sum()
     }
 
     fn file(&mut self, name: &str) -> Result<&mut File> {
@@ -324,6 +330,19 @@ impl Disk for SimDisk {
         }
         let id = inside.names.remove(from).ok_or(ErrorKind::NotFound)?;
         inside.names.insert(to.into(), id);
+        Ok(())
+    }
+
+    fn link(&mut self, name: &str, second: &str) -> Result<()> {
+        let mut inside = self.0.borrow_mut();
+        if inside.fails() {
+            return Err(failure());
+        }
+        if inside.names.contains_key(second) {
+            return Err(ErrorKind::AlreadyExists.into());
+        }
+        let id = *inside.names.get(name).ok_or(ErrorKind::NotFound)?;
+        inside.names.insert(second.into(), id);
         Ok(())
     }
 

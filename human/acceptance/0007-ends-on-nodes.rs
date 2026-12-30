@@ -622,7 +622,7 @@ fn n14_with_too_few_nodes_nobody_says_that_it_ended() {
     assert_eq!(group.ask("get b"), "value 1");
 }
 
-// rule: N14 v1, N9 v2
+// rule: N14 v1, N9 v3
 #[test]
 fn n9_the_folder_of_a_node_that_was_stopped() {
     let mut group = Group::running(1);
@@ -692,7 +692,7 @@ const BEFORE_ADDR: &str = "127.99.7.1:7411";
 const BEFORE_LEN: usize = 9072;
 const BEFORE_NOTE: &str = "This folder belongs to a node of the program minikv, which keeps its part of a group in the file minikv.node. Change nothing in it by hand, and never start a node with a copy of it.\n";
 
-// rule: N14 v1, N9 v2
+// rule: N14 v1, N9 v3
 #[test]
 fn n14_what_the_version_before_left() {
     let room = Room::new();

@@ -1,0 +1,2 @@
+{"part": "repair", "attempt": 1, "at": "2026-12-30T14:56:36Z", "seconds": 394, "built": true, "passed": 396, "failed": [], "highest_complexity": 10, "ok": true}
+{"part": "repair", "attempt": 2, "at": "2026-12-30T16:07:06Z", "seconds": 377, "built": true, "passed": 399, "failed": [], "highest_complexity": 10, "ok": true}

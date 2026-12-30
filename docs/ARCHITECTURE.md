@@ -10,6 +10,9 @@ flowchart TD
   commands --> store[store.rs: open, get, write, compact]
   store --> index[index.rs: where each value stands, and when it ends]
   store --> reading[reading.rs: what counts in the file]
+  store --> repairing[repairing.rs: back to the last sure moment]
+  repairing --> reading
+  repairing --> layout
   store --> layout[layout.rs: pages and records as bytes]
   reading --> layout
   reading --> index
@@ -42,6 +45,21 @@ Before the records are added, `Store::tidy_with` works out how long the file wou
 If the new file can't be made and the old one is still in its place, the records are added to the old one after all, and this store tries again only after 2,000,000 more bytes. That belongs to this one file (`Found::not_before`), so it is forgotten as soon as a new file takes its place, whoever made that. Damage is no reason to go on: it is told. `compact` uses the same `Store::replace`, without anything to write.
 
 To know the length after a `compact` without a look at every key, `Index` keeps the sum of the lengths of all records that count.
+
+## A repair
+
+The checksum of each record covers everything before it, so all records up to the first damaged one say for sure what the store held after each write. They don't say which numbers the writes had. That is what the first record of a new file is for (`Mark` in `layout.rs`): with the records up to byte E the store had the number B, and from there on each record is one write more. What stands before E was left by a `compact` and has no moments of its own. The record looks like a `del` of a key that nobody has, so earlier versions go on with the file.
+
+`repairing.rs` finds the last sure moment in one of four ways:
+
+1. The first record is whole. It says everything, also if both pages are gone.
+2. The first record is damaged, and the ones behind it are whole up to the end that a page names. Then only one thing can have stood there. `find_mark` works out backwards which checksum it had (`checksum::before`), tries the end of each record for E, and stops at the one with that checksum.
+3. An earlier version made the file, so there is no such record. If the end that a page names is in front of the damage, the page has the number.
+4. Otherwise `count_behind` counts from the end that a page names back to the damaged record. The record behind it proves that there is only one between, because its checksum goes on from the damaged one. There has to be a record in front of the damage that no `compact` writes, such as the last one of a write, or nobody knows whether these records are moments at all.
+
+If none of them works, nothing is touched, and the answer is exit code 3.
+
+Then the good records are copied into `minikv.repair` behind two new pages, the damaged file gets a second name (`Disk::link`), and the new file takes the name `minikv.data` in one step. The damaged one is still there under its second name. A repair that was killed finds that name again, because the file under it has the same bytes. The records are copied as they are and not made small, so another damage later can be repaired write by write.
 
 ## A load
 
@@ -92,6 +110,7 @@ A record without an end looks as it did before there were ends. So the files cha
 | `crates/minikv/tests/calls.rs`, `like_reference.rs` | the calls and the program, by example and against `crates/reference` |
 | `simulated.rs`, `crates/testkit`, `dst` | kills, errors and losses of power at every call, and in long random stories |
 | `damage.rs`, `fuzz/fuzz_targets/damage.rs` | every byte changed, every length, and several blows at once |
+| `repair.rs`, `crates/testkit/src/repairs.rs`, `dst repairs`, `fuzz/fuzz_targets/repair.rs` | damaged stores that are repaired, with trouble at every call. What is right comes from the file before the damage, which `first_version.rs` in the testkit reads apart from the program. It also makes files as the version before wrote them |
 | `ends.rs`, `crates/minikv/tests/old` | keys that end, with a clock that the test moves and with the real one, and stores that the first version wrote, one of them killed |
 | `batch.rs` | a batch that is killed, fails or loses its power at every call, wrong lines, and others who look at the same time |
 | `tidy.rs` | the size of the files at every moment, trouble at every call of a write that tidies, no room, damage, and big stores of versions that didn't tidy |

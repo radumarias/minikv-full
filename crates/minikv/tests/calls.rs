@@ -15,7 +15,7 @@ fn get(store: &Store<SimDisk>, key: &str) -> Option<String> {
     store.get(key.as_bytes()).unwrap().map(|v| String::from_utf8(v).unwrap())
 }
 
-// rule: S3 v1
+// rule: S3 v2
 #[test]
 fn every_write_gets_the_next_number() {
     let disk = SimDisk::default();
@@ -44,7 +44,7 @@ fn the_last_write_of_a_key_counts() {
     }
 }
 
-// rule: S6 v1, S3 v1
+// rule: S6 v1, S3 v2
 #[test]
 fn compact_keeps_everything_and_takes_little_room() {
     let disk = SimDisk::default();

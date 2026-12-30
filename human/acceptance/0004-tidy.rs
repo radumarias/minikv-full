@@ -956,7 +956,7 @@ fn nearly_too_big(seed: u64) -> (Sim, Past) {
 // ================================================================ S18
 
 /// Criterion 1.
-// rule: S18 v1
+// rule: S18 v2
 #[test]
 fn s18_the_same_megabyte_all_day_long() {
     let room = Room::new();
@@ -986,7 +986,7 @@ fn s18_the_same_megabyte_all_day_long() {
 }
 
 /// Criterion 2.
-// rule: S18 v1
+// rule: S18 v2
 #[test]
 fn s18_ten_thousand_keys_over_and_over() {
     let room = Room::new();
@@ -1009,7 +1009,7 @@ fn s18_ten_thousand_keys_over_and_over() {
 }
 
 /// Criterion 3, in three ways, and what is left is small also if keys end by themselves.
-// rule: S18 v1, S14 v1
+// rule: S18 v2, S14 v1
 #[test]
 fn s18_what_was_deleted_takes_no_room() {
     let room = Room::new();
@@ -1047,7 +1047,7 @@ fn s18_what_was_deleted_takes_no_room() {
 }
 
 /// By the calls, where every single moment counts: one more file as big as after a `compact`, and no more.
-// rule: S18 v1
+// rule: S18 v2
 #[test]
 fn s18_at_every_moment() {
     for (len, keys, count) in [(1000, 5, 6000), (90_000, 11, 200), (300_000, 3, 60), (990_000, 1, 20)] {
@@ -1074,7 +1074,7 @@ fn s18_at_every_moment() {
 }
 
 /// The write before was cut short at any place, and nothing had to be tidied yet. Making up for that takes no more room.
-// rule: S18 v1
+// rule: S18 v2
 #[test]
 fn s18_after_a_write_that_was_cut_short() {
     for call in 0..40 {
@@ -1101,7 +1101,7 @@ fn s18_after_a_write_that_was_cut_short() {
 }
 
 /// Criterion 7: a big store of the first version. Looking changes nothing, and any kind of write makes it small.
-// rule: S18 v1, S19 v1, S15 v3
+// rule: S18 v2, S19 v1, S15 v4
 #[test]
 fn s18_an_old_store_gets_small() {
     let room = Room::new();
@@ -1142,7 +1142,7 @@ fn s18_an_old_store_gets_small() {
 }
 
 /// What a killed command left there is taken away by the next one that writes, and by nobody else. Other files stay.
-// rule: S18 v1, S8 v1
+// rule: S18 v2, S8 v1
 #[test]
 fn s18_leftovers_and_other_files() {
     let room = Room::new();
@@ -1178,7 +1178,7 @@ fn s18_leftovers_and_other_files() {
 // ================================================================ S19
 
 /// Criterion 4: many megabytes of all kinds of commands, and every answer as it always was.
-// rule: S19 v1, S3 v1, S13 v1
+// rule: S19 v1, S3 v2, S13 v2
 #[test]
 fn s19_every_answer_is_the_same() {
     let room = Room::new();
@@ -1240,7 +1240,7 @@ fn s19_every_answer_is_the_same() {
 }
 
 /// Criterion 5, with the real program: killed at any moment, again and again, and never tidied up in between.
-// rule: S19 v1, S18 v1, S1 v2, S2 v1
+// rule: S19 v1, S18 v2, S1 v3, S2 v1
 #[test]
 fn s19_killed_again_and_again() {
     let room = Room::new();
@@ -1294,7 +1294,7 @@ fn s19_killed_again_and_again() {
 }
 
 /// Killed at the same place every time, right before it would be done: the folder doesn't grow, and the next one that isn't killed is quick and right.
-// rule: S19 v1, S18 v1
+// rule: S19 v1, S18 v2
 #[test]
 fn s19_always_killed_at_the_same_call() {
     for at in 0..34 {
@@ -1323,7 +1323,7 @@ fn s19_always_killed_at_the_same_call() {
 }
 
 /// While it tidies: every kind of trouble at every call, for every kind of write.
-// rule: S19 v1, S1 v2, S2 v1, S12 v2, S16 v1
+// rule: S19 v1, S1 v3, S2 v1, S12 v2, S16 v1
 #[test]
 fn s19_trouble_at_every_call() {
     let last = value(99, 200_000);
@@ -1362,13 +1362,13 @@ fn s19_trouble_at_every_call() {
     }
 }
 
-// rule: S19 v1, S18 v1, S1 v2, S2 v1
+// rule: S19 v1, S18 v2, S1 v3, S2 v1
 #[test]
 fn s19_big_stories_with_kills() {
     big_stories(50, 0, &[Trouble::Kill, Trouble::Power]);
 }
 
-// rule: S19 v1, S18 v1, S1 v2, S2 v1
+// rule: S19 v1, S18 v2, S1 v3, S2 v1
 #[test]
 fn s19_big_stories_with_power_cuts() {
     big_stories(50, 500, &[Trouble::Power]);
@@ -1381,7 +1381,7 @@ fn s19_big_stories_with_a_disk_that_refuses() {
 }
 
 /// Criterion 6: room for the write and not for another file. It answers with `ok`, and tries again later.
-// rule: S19 v1, S12 v2, S18 v1
+// rule: S19 v1, S12 v2, S18 v2
 #[test]
 fn s19_no_room_to_tidy() {
     for way in ["room", "write", "sync", "rename"] {
@@ -1429,7 +1429,7 @@ fn s19_no_room_to_tidy() {
 }
 
 /// Criterion 9: damage that comes while a `load` is open.
-// rule: S19 v1, S11 v1
+// rule: S19 v1, S11 v2
 #[test]
 fn s19_damage_is_told_while_it_tidies() {
     let room = Room::new();
@@ -1539,7 +1539,7 @@ fn s19_others_at_the_same_time() {
 }
 
 /// Criterion 8.
-// rule: S10 v1, S18 v1
+// rule: S10 v1, S18 v2
 #[test]
 fn s10_a_hundred_thousand_keys_that_are_tidied() {
     let top = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
