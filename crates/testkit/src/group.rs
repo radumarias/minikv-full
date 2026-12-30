@@ -2,7 +2,7 @@
 //! Messages are lost, late, repeated and in the wrong order. Nodes are killed, sleep, are cut off, lose their power or their
 //! folder, and their disks fail. At the end all answers have to fit one order.
 
-use crate::order::{fits_one_order, Asked, What};
+use crate::order::{look_for_an_order, Asked, What};
 use crate::{Fault, Random, SimDisk};
 use minikv::nodes::{Node, Out};
 use std::cmp::Reverse;
@@ -13,6 +13,9 @@ use std::collections::{BTreeMap, BinaryHeap};
 pub struct GroupTold {
     pub answers: u64,
     pub retries: u64,
+    /// Swaps that worked, and those that heard `no`.
+    pub won: u64,
+    pub late: u64,
     pub kills: u64,
     pub errors: u64,
     pub power_losses: u64,
@@ -25,6 +28,8 @@ impl GroupTold {
     pub fn add(&mut self, other: GroupTold) {
         self.answers += other.answers;
         self.retries += other.retries;
+        self.won += other.won;
+        self.late += other.late;
         self.kills += other.kills;
         self.errors += other.errors;
         self.power_losses += other.power_losses;
@@ -78,12 +83,19 @@ struct Question {
     node: usize,
     life: u64,
     key: usize,
-    /// Nothing for a get.
-    write: Option<Option<String>>,
+    line: Line,
     start: u64,
     end: u64,
     answer: Option<String>,
     after: Option<usize>,
+}
+
+#[derive(Debug)]
+enum Line {
+    Get,
+    Del,
+    Put(String),
+    Swap(String, String),
 }
 
 struct Client {
@@ -107,6 +119,8 @@ struct Group {
     /// One message out of so many is late. If many are, nobody notices soon that somebody is gone.
     late: u64,
     questions: Vec<Question>,
+    /// The value of each key that somebody heard of last. Many want to swap it at the same time.
+    known: Vec<String>,
     clients: Vec<Client>,
     /// When the last trouble was, and the last answer that was no `retry`.
     trouble: u64,
@@ -121,7 +135,7 @@ struct Group {
 }
 
 /// Tells the story of this seed. The error says what was wrong with the group.
-// rule: N1 v1, N2 v1, N3 v1, N5 v2, N6 v1, N7 v1, N11 v1
+// rule: N1 v1, N2 v1, N3 v1, N5 v2, N6 v1, N7 v1, N11 v1, N13 v1
 pub fn group_story(seed: u64) -> Result<GroupTold, String> {
     let mut random = Random::new(seed);
     let count = [3, 3, 3, 5, 5, 1, 2, 4, 6, 7][random.below(10) as usize];
@@ -147,6 +161,7 @@ pub fn group_story(seed: u64) -> Result<GroupTold, String> {
         loss: [10, 30, 100, 1_000_000][random.below(4) as usize],
         late: [40, 1_000_000][random.below(2) as usize],
         questions: vec![],
+        known: vec!["nothing".into(); KEYS.len()],
         clients,
         trouble: 0,
         success: 0,
@@ -340,10 +355,9 @@ impl Group {
         for _ in 0..lines {
             let key = self.random.below(KEYS.len() as u64) as usize;
             let number = self.questions.len();
-            let is_write = self.random.one_in(self.writes);
-            let write = is_write.then(|| (!self.random.one_in(5)).then(|| format!("v{number}")));
+            let line = self.line_about(key, number);
             let after = self.clients[client].waits.last().copied();
-            let question = Question { client, node, life, key, write, start: self.now, end: u64::MAX, answer: None, after };
+            let question = Question { client, node, life, key, line, start: self.now, end: u64::MAX, answer: None, after };
             self.questions.push(question);
             self.clients[client].waits.push(number);
             self.later(2, Event::Line { to: node, life, number: number as u64 });
@@ -352,13 +366,27 @@ impl Group {
         self.later(LINE + 50, Event::GiveUp(client, round));
     }
 
+    /// Each value is another one, so that everybody can see from which write it is.
+    fn line_about(&mut self, key: usize, number: usize) -> Line {
+        if !self.random.one_in(self.writes) {
+            return Line::Get;
+        }
+        match self.random.below(10) {
+            0 | 1 => Line::Del,
+            2..6 => Line::Swap(self.known[key].clone(), format!("v{number}")),
+            _ => Line::Put(format!("v{number}")),
+        }
+    }
+
     fn line(&mut self, to: usize, number: u64) {
         let now = self.now;
         let question = &self.questions[number as usize];
-        let line = match &question.write {
-            None => format!("get {}", KEYS[question.key]),
-            Some(None) => format!("del {}", KEYS[question.key]),
-            Some(Some(value)) => format!("put {} {value}", KEYS[question.key]),
+        let key = KEYS[question.key];
+        let line = match &question.line {
+            Line::Get => format!("get {key}"),
+            Line::Del => format!("del {key}"),
+            Line::Put(value) => format!("put {key} {value}"),
+            Line::Swap(old, new) => format!("swap {key} {old} {new}"),
         };
         let computer = &mut self.computers[to];
         if computer.asleep > now {
@@ -379,13 +407,25 @@ impl Group {
         if question.answer.is_some() {
             return Err(format!("two answers to one line, and the second is {text}"));
         }
-        let right = match &question.write {
+        let is_ok = text.strip_prefix("ok ").is_some_and(|n| n.parse::<u64>().is_ok());
+        let right = match &question.line {
             _ if text == "retry" => true,
-            Some(_) => text.strip_prefix("ok ").is_some_and(|n| n.parse::<u64>().is_ok()),
-            None => text == "none" || text.starts_with("value "),
+            Line::Get => text == "none" || text.starts_with("value "),
+            Line::Swap(..) if text == "no" => true,
+            _ => is_ok,
         };
         if !right {
             return Err(format!("the answer {text}"));
+        }
+        match &question.line {
+            Line::Swap(..) if text == "no" => self.told.late += 1,
+            Line::Swap(_, new) if is_ok => {
+                self.told.won += 1;
+                self.known[question.key].clone_from(new);
+            }
+            Line::Put(new) if is_ok => self.known[question.key].clone_from(new),
+            Line::Get if text != "retry" && text != "none" => self.known[question.key] = text["value ".len()..].into(),
+            _ => {}
         }
         let client = question.client;
         let there = self.clients[client].waits.iter().position(|q| *q == number as usize);
@@ -543,10 +583,13 @@ impl Group {
                     Asked { start: question.start, end: question.end, what: question.seen(), maybe: question.is_open(), after: question.after.and_then(place) }
                 })
                 .collect();
-            if !fits_one_order(&asked) {
-                let all: Vec<String> = of.iter().map(|q| self.questions[*q].to_string()).collect();
-                return Err(format!("the answers about {name} fit no order:\n{}", all.join("\n")));
-            }
+            let what = match look_for_an_order(&asked) {
+                Some(true) => continue,
+                Some(false) => "fit no order",
+                None => "can have too many orders to try them",
+            };
+            let all: Vec<String> = of.iter().map(|q| self.questions[*q].to_string()).collect();
+            return Err(format!("the answers about {name} {what}:\n{}", all.join("\n")));
         }
         Ok(())
     }
@@ -571,9 +614,13 @@ impl Question {
     }
 
     fn seen(&self) -> What {
-        match (&self.write, &self.answer) {
-            (Some(value), _) => What::Wrote(value.clone()),
-            (None, answer) => What::Saw(answer.as_ref().and_then(|a| a.strip_prefix("value ")).map(String::from)),
+        let answer = self.answer.as_deref().unwrap_or_default();
+        match &self.line {
+            Line::Get => What::Saw(answer.strip_prefix("value ").map(String::from)),
+            Line::Del => What::Wrote(None),
+            Line::Put(value) => What::Wrote(Some(value.clone())),
+            Line::Swap(old, _) if answer == "no" => What::WasNot(old.clone()),
+            Line::Swap(old, new) => What::Swapped(old.clone(), new.clone()),
         }
     }
 }
@@ -581,6 +628,6 @@ impl Question {
 impl std::fmt::Display for Question {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         let end = if self.end == u64::MAX { "never".into() } else { self.end.to_string() };
-        write!(f, "{} to {end}, client {} at node {}: {:?} gave {:?}", self.start, self.client, self.node, self.write, self.answer)
+        write!(f, "{} to {end}, client {} at node {}: {:?} gave {:?}", self.start, self.client, self.node, self.line, self.answer)
     }
 }

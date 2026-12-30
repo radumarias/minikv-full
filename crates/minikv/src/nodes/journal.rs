@@ -106,6 +106,8 @@ pub(crate) struct Journal<D: Disk> {
     ends: Vec<(u64, u64)>,
     /// What `save` has to write.
     changes: Vec<Write>,
+    /// Where in `changes` each of the last writes of the log stands that aren't saved yet.
+    fresh: Vec<usize>,
 }
 
 fn key(what: u8, place: u64) -> Vec<u8> {
@@ -167,7 +169,7 @@ impl<D: Disk> Journal<D> {
         let new = State { id: 0, count: 0, joined: false, met: 0, term: 0, voted: None, floor: End::default() };
         let decided = read_decided(&store)?;
         let list = store.get(b"l")?.unwrap_or_default();
-        let mut journal = Journal { store, state: saved.clone().unwrap_or(new), saved, decided, noted: decided, list, ends: vec![], changes: vec![] };
+        let mut journal = Journal { store, state: saved.clone().unwrap_or(new), saved, decided, noted: decided, list, ends: vec![], changes: vec![], fresh: vec![] };
         let table = journal.read_writes()?;
         if table.done < journal.decided {
             return Err(damaged("writes are missing"));
@@ -251,18 +253,35 @@ impl<D: Disk> Journal<D> {
         self.end().max(self.state.floor)
     }
 
-    /// The bytes of a write that is saved.
+    /// The bytes of a write in the log.
     // rule: N11 v1
     pub(crate) fn get(&self, place: u64) -> Result<Vec<u8>, Error> {
         self.find(place)?.ok_or_else(|| damaged("a write is missing"))
     }
 
     fn find(&self, place: u64) -> Result<Option<Vec<u8>>, Error> {
+        if let Some(n) = place.checked_sub(self.last_saved() + 1) {
+            return Ok(self.find_fresh(n as usize));
+        }
         let Some(mut bytes) = self.store.get(&key(b'w', place))? else { return Ok(None) };
         if bytes.len() == MAX_VALUE {
             bytes.extend(self.store.get(&key(b'x', place))?.ok_or_else(|| damaged("a part of a write is missing"))?);
         }
         Ok(Some(bytes))
+    }
+
+    /// The place of the last write that is saved as it is in the log now.
+    fn last_saved(&self) -> u64 {
+        self.last() - self.fresh.len() as u64
+    }
+
+    /// The bytes of a write that `save` still has to write.
+    fn find_fresh(&self, n: usize) -> Option<Vec<u8>> {
+        let part = |at: usize| if let Write::Plain(Change::Put(_, bytes)) = &self.changes[at] { &bytes[..] } else { &[] };
+        let at = *self.fresh.get(n)?;
+        let first = part(at);
+        // The rest of a long one stands in front of it.
+        Some(if first.len() == MAX_VALUE { [first, part(at - 1)].concat() } else { first.to_vec() })
     }
 
     /// Adds a write. False if these bytes are none.
@@ -274,6 +293,7 @@ impl<D: Disk> Journal<D> {
         if bytes.len() >= MAX_VALUE {
             self.changes.push(put(key(b'x', place), bytes.split_off(MAX_VALUE)));
         }
+        self.fresh.push(self.changes.len());
         self.changes.push(put(key(b'w', place), bytes));
         true
     }
@@ -283,6 +303,7 @@ impl<D: Disk> Journal<D> {
         for gone in place + 1..=self.last() {
             self.changes.extend(b"wx".map(|what| Write::Plain(Change::Del(key(what, gone)))));
         }
+        self.fresh.truncate(place.saturating_sub(self.last_saved()) as usize);
         self.ends.truncate(place as usize);
     }
 
@@ -313,6 +334,7 @@ impl<D: Disk> Journal<D> {
         }
         if !self.changes.is_empty() {
             self.store.write_batch(&std::mem::take(&mut self.changes))?;
+            self.fresh.clear();
         }
         self.noted = self.decided;
         Ok(())

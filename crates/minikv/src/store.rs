@@ -114,7 +114,6 @@ pub struct Store<D: Disk> {
     failed: bool,
 }
 
-const LONG_VALUE: Error = Error::Limit("a value has at most 1,000,000 bytes");
 const MORE_SECONDS: u64 = MAX_SECONDS + 1;
 
 // rule: S7 v2
@@ -127,10 +126,15 @@ pub(crate) fn check_key(key: &[u8]) -> Result<(), Error> {
 }
 
 // rule: S7 v2
+pub(crate) fn check_value(value: &[u8]) -> Result<(), Error> {
+    if value.len() > MAX_VALUE { Err(Error::Limit("a value has at most 1,000,000 bytes")) } else { Ok(()) }
+}
+
+// rule: S7 v2
 pub(crate) fn check(change: &Change) -> Result<(), Error> {
     match change {
-        Change::Put(_, value) if value.len() > MAX_VALUE => Err(LONG_VALUE),
-        Change::Put(key, _) | Change::Del(key) => check_key(key),
+        Change::Put(key, value) => check_value(value).and_then(|()| check_key(key)),
+        Change::Del(key) => check_key(key),
     }
 }
 
@@ -139,8 +143,7 @@ pub(crate) fn check_write(write: &Write) -> Result<(), Error> {
     match write {
         Write::Plain(change) => check(change),
         Write::PutFor(_, _, 0 | MORE_SECONDS..) => Err(Error::Limit("SECONDS is a whole number from 1 to 1000000000, in digits")),
-        Write::PutFor(_, value, _) if value.len() > MAX_VALUE => Err(LONG_VALUE),
-        Write::PutFor(key, ..) => check_key(key),
+        Write::PutFor(key, value, _) => check_value(value).and_then(|()| check_key(key)),
     }
 }
 
@@ -242,6 +245,21 @@ impl<D: Disk> Store<D> {
         self.or_never_again(|store| store.add(&writes.iter().map(|write| timed(write, now)).collect::<Vec<_>>(), next))
     }
 
+    /// Stores the new value under this key if it has the old one now, and returns the number of this write once it is safe.
+    /// Otherwise nothing, and no file changes.
+    // rule: S20 v1, S7 v2, S14 v1
+    pub fn swap(&mut self, key: &[u8], old: &[u8], new: &[u8]) -> Result<Option<u64>, Error> {
+        check_key(key)?;
+        [old, new].into_iter().try_for_each(check_value)?;
+        self.or_never_again(|store| {
+            store.look_at_the_clock();
+            if store.get(key)?.as_deref() != Some(old) {
+                return Ok(None);
+            }
+            store.add(&[Entry { key, value: Some(new), end: None }], Next::Loose).map(Some)
+        })
+    }
+
     /// Writes a new file with only what counts and puts it in the place of the old one.
     // rule: S6 v1
     pub fn compact(&mut self) -> Result<u64, Error> {
@@ -261,9 +279,8 @@ impl<D: Disk> Store<D> {
                 store.look()?;
             }
             store.look_at_the_clock();
-            Ok(store.number())
+            Ok(())
         })
-        .map(|_| ())
     }
 
     /// Whether the file is still the one that this store knows.
@@ -274,7 +291,7 @@ impl<D: Disk> Store<D> {
 
     /// After an error nobody knows what is on the disk, so this store writes nothing any more. A new one looks again.
     // rule: S12 v2
-    fn or_never_again(&mut self, step: impl FnOnce(&mut Self) -> Result<u64, Error>) -> Result<u64, Error> {
+    fn or_never_again<T>(&mut self, step: impl FnOnce(&mut Self) -> Result<T, Error>) -> Result<T, Error> {
         if self.failed {
             return Err(Error::Io(io::Error::other("an earlier write failed, so the store has to be opened again")));
         }

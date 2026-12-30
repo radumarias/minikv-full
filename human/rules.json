@@ -21,6 +21,10 @@
   "v1": {
    "hash": "20d8387ab8aaf651",
    "source": "nodes-yes"
+  },
+  "v2": {
+   "hash": "7ea0428f3cc5b349",
+   "source": "swap-yes"
   }
  },
  "N5": {
@@ -73,6 +77,12 @@
   "v1": {
    "hash": "bb48f679e875d8bb",
    "source": "nodes-yes"
+  }
+ },
+ "N13": {
+  "v1": {
+   "hash": "f18a69e737402669",
+   "source": "swap-yes"
   }
  },
  "S1": {
@@ -217,6 +227,12 @@
    "source": "tidy-yes"
   }
  },
+ "S20": {
+  "v1": {
+   "hash": "26fe1b10076dc58a",
+   "source": "swap-yes"
+  }
+ },
  "CONTRACTS.md": {
   "v1": {
    "hash": "037c26f103e0a78d",
@@ -241,12 +257,20 @@
   "v6": {
    "hash": "a4a863ffc20dfac0",
    "source": "nodes-yes"
+  },
+  "v7": {
+   "hash": "2d2e3625ef81db16",
+   "source": "swap-yes"
   }
  },
  "nodes.md": {
   "v1": {
    "hash": "466e8cb272f6d7c6",
    "source": "nodes-yes"
+  },
+  "v2": {
+   "hash": "8455b914d8548184",
+   "source": "swap-yes"
   }
  },
  "store.md": {
@@ -269,6 +293,10 @@
   "v5": {
    "hash": "5d79eaa25e59064e",
    "source": "nodes-yes"
+  },
+  "v6": {
+   "hash": "b6dc048ef4388c9d",
+   "source": "swap-yes"
   }
  }
 }

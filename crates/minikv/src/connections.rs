@@ -1,7 +1,7 @@
 //! What comes in: the lines of clients, and the messages of other nodes. Each client has two threads, one that reads its lines and
 //! one that writes the answers in the order of the lines. So a client that is slow holds up nobody else.
 
-use crate::lines::LONGEST;
+use crate::lines::{LONGEST, LONGEST_SWAP};
 use crate::network::{Event, Shared, HELLO};
 use crate::store::MAX_VALUE;
 use std::collections::BTreeMap;
@@ -130,8 +130,14 @@ enum Line {
     TooLong,
 }
 
+/// How long a line can be that begins like this.
+// rule: N4 v2, N13 v1
+fn longest(line: &[u8]) -> usize {
+    if line.starts_with(b"swap ") { LONGEST_SWAP } else { LONGEST }
+}
+
 /// The next line, or nothing if there is no whole one any more. What is too long to be right isn't kept.
-// rule: N4 v1, N8 v1
+// rule: N4 v2, N8 v1
 fn next_line(input: &mut impl BufRead, mut on_bytes: impl FnMut()) -> io::Result<Option<Line>> {
     let mut line = vec![];
     let mut too_long = false;
@@ -146,11 +152,12 @@ fn next_line(input: &mut impl BufRead, mut on_bytes: impl FnMut()) -> io::Result
         on_bytes();
         let end = bytes.iter().position(|b| *b == b'\n');
         let part = &bytes[..end.unwrap_or(bytes.len())];
-        too_long |= line.len() + part.len() > LONGEST;
+        if !too_long {
+            line.extend(part);
+            too_long = line.len() > longest(&line);
+        }
         if too_long {
             line = vec![];
-        } else {
-            line.extend(part);
         }
         let used = part.len() + usize::from(end.is_some());
         input.consume(used);
@@ -282,7 +289,7 @@ impl Doors {
         }
     }
 
-    // rule: N4 v1, N8 v1
+    // rule: N4 v2, N8 v1
     fn listen_to_client(&self, first: Option<Line>, client: &Arc<Client>, input: &mut impl BufRead) -> io::Result<()> {
         let (to, answers) = channel();
         let writer = {
@@ -319,7 +326,7 @@ impl Doors {
 }
 
 /// Writes the answers in the order of the lines, until the last one.
-// rule: N4 v1
+// rule: N4 v2
 fn write_answers(client: &Client, answers: &Receiver<Answer>) -> io::Result<()> {
     let mut out = BufWriter::with_capacity(1 << 16, &client.stream);
     let (mut next, mut last) = (0, u64::MAX);
@@ -365,16 +372,19 @@ mod tests {
         assert!(state(0, start).quiet_since(later + QUIET) < state(0, later).quiet_since(later + QUIET), "one is quiet for longer");
     }
 
-    // rule: N4 v1, N8 v1
+    // rule: N4 v2, N8 v1
     #[test]
     fn lines_that_are_too_long_are_not_kept() {
         let long = vec![b'x'; LONGEST];
-        let text = [b"a\n\n", &long[..], b"\n", &long, b"x\nb\nrest"].concat();
+        let swap = [&b"swap "[..], &vec![b'x'; 1024 + 1 + 1_000_000 + 1 + 1_000_000]].concat();
+        let text = [b"a\n\n", &long[..], b"\n", &long, b"x\n", &swap, b"\n", &swap, b"x\nb\nrest"].concat();
         let mut input = BufReader::with_capacity(1000, &text[..]);
         let mut next = || next_line(&mut input, || {}).unwrap();
         assert_eq!(next(), Some(Line::Whole(b"a".to_vec())));
         assert_eq!(next(), Some(Line::Whole(vec![])));
         assert_eq!(next(), Some(Line::Whole(long.clone())));
+        assert_eq!(next(), Some(Line::TooLong));
+        assert_eq!(next(), Some(Line::Whole(swap.clone())), "a swap has two values");
         assert_eq!(next(), Some(Line::TooLong));
         assert_eq!(next(), Some(Line::Whole(b"b".to_vec())));
         assert_eq!(next(), None, "a last line without a line feed isn't whole");

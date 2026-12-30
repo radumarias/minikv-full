@@ -48,7 +48,7 @@ fn after(writes: &[(Write, u64)], now: u64) -> BTreeMap<Vec<u8>, Vec<u8>> {
 }
 
 /// Tells the story of this seed. The error says what was wrong with the store.
-// rule: S1 v2, S2 v1, S3 v1, S6 v1, S12 v2, S14 v1, S16 v1
+// rule: S1 v2, S2 v1, S3 v1, S6 v1, S12 v2, S14 v1, S16 v1, S20 v1
 pub fn story(seed: u64) -> Result<Told, String> {
     tell(seed, false)
 }
@@ -96,11 +96,12 @@ impl Story {
         let mut store = Store::open(self.disk.clone())?;
         for _ in 0..1 + self.random.below(4) {
             self.disk.wait(self.random.below(1500));
-            match self.random.below(6) {
+            match self.random.below(7) {
                 0 => {
                     store.compact()?;
                 }
                 1 => store.refresh()?,
+                2 => self.swap(&mut store)?,
                 _ => self.write(&mut store)?,
             }
         }
@@ -110,8 +111,7 @@ impl Story {
     fn write(&mut self, store: &mut Store<SimDisk>) -> Result<(), Error> {
         let writes: Vec<Write> = (0..1 + self.random.below(4)).map(|_| self.one()).collect();
         let now = self.disk.now();
-        self.history.truncate(store.number() as usize);
-        self.halves.split_off(&self.history.len());
+        self.forget_what_is_gone(store);
         let begin = self.history.len();
         self.history.extend(writes.iter().map(|w| (w.clone(), now)));
         let number = if self.random.one_in(2) {
@@ -120,15 +120,47 @@ impl Story {
         } else {
             store.write_timed(&writes)?
         };
+        self.got_ok(number, writes.len());
+        Ok(())
+    }
+
+    /// Most of the time from the value that is there.
+    fn swap(&mut self, store: &mut Store<SimDisk>) -> Result<(), Error> {
+        self.forget_what_is_gone(store);
+        let (key, now) = (self.key(), self.disk.now());
+        let there = after(&self.history, now).remove(&key);
+        let old = there.clone().filter(|_| !self.random.one_in(4)).unwrap_or_else(|| self.value());
+        let new = self.value();
+        if there.is_none_or(|value| value != old) {
+            let before = self.disk.everything();
+            if store.swap(&key, &old, &new)?.is_some() || self.disk.everything() != before {
+                self.wrong = Some("swapped a value that isn't there".into());
+            }
+            return Ok(());
+        }
+        self.history.push((Write::Plain(Change::Put(key.clone(), new.clone())), now));
+        match store.swap(&key, &old, &new)? {
+            Some(number) => self.got_ok(number, 1),
+            None => self.wrong = Some("didn't swap a value that is there".into()),
+        }
+        Ok(())
+    }
+
+    /// What isn't in the store now never comes back.
+    fn forget_what_is_gone(&mut self, store: &Store<SimDisk>) {
+        self.history.truncate(store.number() as usize);
+        self.halves.split_off(&self.history.len());
+    }
+
+    fn got_ok(&mut self, number: u64, writes: usize) {
         if number as usize != self.history.len() {
             self.wrong = Some(format!("answered {number} to write number {}", self.history.len()));
         }
-        self.told.writes += writes.len() as u64;
+        self.told.writes += writes as u64;
         self.check_size();
         self.safe = number as usize;
         self.shown = self.safe;
         self.doubt = false;
-        Ok(())
     }
 
     /// After an `ok` the files are small, unless the disk failed and so the tidying may have failed.
@@ -141,13 +173,21 @@ impl Story {
         }
     }
 
+    fn key(&mut self) -> Vec<u8> {
+        vec![b'a' + self.random.below(4) as u8]
+    }
+
+    fn value(&mut self) -> Vec<u8> {
+        let len = if self.large { [3, 90_000, 400_000, 700_000] } else { [0, 3, 40, 700] }[self.random.below(4) as usize];
+        self.random.bytes(len)
+    }
+
     fn one(&mut self) -> Write {
-        let key = vec![b'a' + self.random.below(4) as u8];
+        let key = self.key();
         if self.random.one_in(4) {
             return Write::Plain(Change::Del(key));
         }
-        let len = if self.large { [3, 90_000, 400_000, 700_000] } else { [0, 3, 40, 700] }[self.random.below(4) as usize];
-        let value = self.random.bytes(len);
+        let value = self.value();
         if self.random.one_in(2) {
             return Write::PutFor(key, value, 1 + self.random.below(6));
         }

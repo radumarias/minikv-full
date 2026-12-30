@@ -1,0 +1,2 @@
+{"part": "swap", "attempt": 1, "at": "2026-12-30T09:45:32Z", "seconds": 293, "built": true, "passed": 308, "failed": [], "highest_complexity": 10, "ok": true}
+{"part": "swap", "attempt": 2, "at": "2026-12-30T10:29:03Z", "seconds": 282, "built": true, "passed": 309, "failed": [], "highest_complexity": 10, "ok": true}

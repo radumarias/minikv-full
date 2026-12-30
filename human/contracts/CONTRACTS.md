@@ -2,7 +2,7 @@
 
 # Contracts
 
-Page version 6. A contract says what a part takes in, what it gives back and what it must never break. Each part has a page of its own.
+Page version 7. A contract says what a part takes in, what it gives back and what it must never break. Each part has a page of its own.
 Every rule has an ID and a version, like `S4 v1`. Code, tests and decisions refer to rules by ID.
 Signatures are part of the contract. How the inside works is up to the author.
 
@@ -19,5 +19,5 @@ Signatures are part of the contract. How the inside works is up to the author.
 
 | Part | What it is for | Rules |
 |---|---|---|
-| [Store](store.md) | Keys and values on the disk, and the commands of `minikv` | S1 to S19 |
-| [Nodes](nodes.md) | The same store on several computers, for clients on the network | N1 to N12 |
+| [Store](store.md) | Keys and values on the disk, and the commands of `minikv` | S1 to S20 |
+| [Nodes](nodes.md) | The same store on several computers, for clients on the network | N1 to N13 |

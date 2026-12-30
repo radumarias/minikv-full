@@ -52,7 +52,7 @@ fn the_example_of_the_user() {
     assert_eq!(group.ask_all("get milk").1, "value 3");
 }
 
-// rule: N4 v1
+// rule: N4 v2
 #[test]
 fn many_lines_at_once() {
     let group = Group::started(3);
@@ -67,7 +67,87 @@ fn many_lines_at_once() {
     all_are_there(&group, 5000);
 }
 
-// rule: N4 v1
+// rule: N13 v1, N4 v2
+#[test]
+fn swaps_in_lines() {
+    let group = Group::started(3);
+    let lines = [
+        "put seat free", "swap seat free anna b", "get seat", "swap seat free bob", "swap nobody x y", "put e ", "swap e  x ttl 5", "get e",
+        "swap e x", "swap  a b", "get seat",
+    ];
+    let answers = send_all(&group, &lines.map(String::from));
+    let numbers = [0, 1, 5, 6].map(|n| number(&answers[n]));
+    assert!(numbers.windows(2).all(|two| two[0] < two[1]));
+    assert_eq!([2, 3, 4, 7, 10].map(|n| answers[n].as_str()), ["value anna b", "no", "no", "value x ttl 5", "value anna b"]);
+    assert!(answers[8..10].iter().all(|a| a.starts_with("error ")), "{answers:?}");
+}
+
+// rule: N13 v1, N4 v2
+#[test]
+fn the_edges_of_a_swap() {
+    let group = Group::started(1);
+    group.leader();
+    let mut client = Client::new(&group.list[0]).unwrap();
+    let key = "k".repeat(1024);
+    let (one, two) = ("1".repeat(1_000_000), "2".repeat(1_000_000));
+    assert!(client.ask(&format!("put {key} {one}")).unwrap().starts_with("ok "));
+    assert_eq!(client.ask(&format!("swap {key} {two} {one}")).unwrap(), "no");
+    assert!(client.ask(&format!("swap {key} {one} {two}")).unwrap().starts_with("ok "));
+    assert_eq!(client.ask(&format!("get {key}")).unwrap(), format!("value {two}"));
+    assert!(client.ask(&format!("swap {key} {two} ")).unwrap().starts_with("ok "));
+    assert_eq!(client.ask(&format!("get {key}")).unwrap(), "value ");
+    let short = ["swap", "swap ", "swap a", "swap a ", "swap a 1", "swap  1 2", "Swap a 1 2", " swap a 1 2"].map(String::from);
+    let long = [
+        format!("swap {key}k 1 2"), format!("swap a {one}1 2"), format!("swap a 1 {two}2"), format!("swap {key} {one} {two}2"),
+        format!("swap {}", "x".repeat(5_000_000)), format!("put a {one}1"), format!("put a {one} {one}"),
+    ];
+    for line in short.into_iter().chain(long) {
+        let answer = client.ask(&line).unwrap();
+        assert!(answer.starts_with("error "), "{} gave {answer}", &line[..line.len().min(30)]);
+    }
+    let mut bytes = |text: &[u8]| {
+        client.send(text);
+        client.bytes().unwrap()
+    };
+    assert!(bytes(b"put b \xff\r\n").starts_with(b"ok "));
+    assert_eq!(bytes(b"swap b \xff 1\n"), b"no", "a carriage return belongs to the value");
+    assert!(bytes(b"swap b \xff\r \x00\t \r\n").starts_with(b"ok "));
+    assert_eq!(bytes(b"get b\n"), b"value \x00\t \r");
+}
+
+/// Ten clients want the same seat, and the node that answers dies at some moment while they ask.
+// rule: N13 v1, N1 v1, N2 v1
+#[test]
+fn only_one_wins_while_a_node_dies() {
+    let mut group = Group::started(3);
+    let mut heard = 0;
+    for round in 0..6u64 {
+        let leader = group.leader();
+        number(&group.ask_all("put seat free").1);
+        let names: Vec<String> = (0..10).map(|n| format!("client{round}-{n}")).collect();
+        // Each begins at another node.
+        let ask = |n: usize| group.ask_some(&[n % 3, (n + 1) % 3, (n + 2) % 3], &format!("swap seat free {}", names[n]), seconds(12));
+        let ask = &ask;
+        let said: Vec<String> = std::thread::scope(|scope| {
+            let all: Vec<_> = (0..10).map(|n| scope.spawn(move || ask(n).expect("an answer").1)).collect();
+            sleep(Duration::from_micros(round * 700));
+            group.signal(leader, "-KILL");
+            all.into_iter().map(|thread| thread.join().unwrap()).collect()
+        });
+        let winners: Vec<&String> = (0..10).filter(|n| said[*n].starts_with("ok ")).map(|n| &names[n]).collect();
+        assert!(winners.len() < 2, "{said:?}");
+        assert!(said.iter().all(|a| a == "no" || a.starts_with("ok ")), "{said:?}");
+        let value = group.ask_all("get seat").1;
+        let there = value.strip_prefix("value ").unwrap();
+        assert!(names.iter().any(|name| name == there) && winners.iter().all(|name| *name == there), "{there}, but {winners:?} heard ok");
+        heard += winners.len();
+        group.kill(leader);
+        group.start(leader);
+    }
+    assert!(heard > 0);
+}
+
+// rule: N4 v2
 #[test]
 fn the_edges_of_lines() {
     let group = Group::started(1);
@@ -283,6 +363,25 @@ fn clients_that_behave_badly() {
     assert_eq!(group.ask_all("get broken").1, "none");
 }
 
+/// Each of these lines is short, and the value that it misses is long.
+// rule: N8 v1, N13 v1
+#[test]
+fn many_a_swap_of_a_long_value() {
+    let group = Group::started(1);
+    let leader = group.leader();
+    assert!(group.ask(leader, &format!("put large {}", "v".repeat(1_000_000))).unwrap().starts_with("ok "));
+    number(&group.ask(leader, "put small 1").unwrap());
+    let mut busy = Client::new(&group.list[leader]).unwrap();
+    assert!(busy.send(&b"swap large x y\n".repeat(20_000)));
+    let mut other = Client::new(&group.list[leader]).unwrap();
+    let begin = Instant::now();
+    for _ in 0..20 {
+        assert_eq!(other.ask("get small").unwrap(), "value 1");
+    }
+    assert!(begin.elapsed() < seconds(2), "20 answers took {:?}", begin.elapsed());
+    assert!((0..20_000).all(|_| busy.answer().unwrap() == "no"));
+}
+
 /// The 501st connection takes the place of the one that was quiet for the longest time. This one waits only for 10 seconds.
 // rule: N8 v1
 #[test]
@@ -342,7 +441,7 @@ fn who_reads_nothing_takes_little_room() {
     assert!(memory < 130_000, "{memory} kB for {} clients", many.len());
 }
 
-// rule: N9 v1
+// rule: N9 v1, N13 v1
 #[test]
 fn the_folder_belongs_to_the_node() {
     let mut group = Group::started(3);
@@ -358,7 +457,7 @@ fn the_folder_belongs_to_the_node() {
             assert_eq!(say(&dir, "get milk"), (String::new(), 3));
             assert_eq!(say(&dir, "scan"), (String::new(), 3));
         }
-        for command in ["put a 1", "put a 1 ttl 5", "del a", "compact"] {
+        for command in ["put a 1", "put a 1 ttl 5", "del a", "compact", "swap milk 2 3", "swap milk 1 3", "swap a 1 2"] {
             let before = files(&dir);
             assert_eq!(say(&dir, command), (String::new(), 3), "{command}");
             assert!(!stopped || files(&dir) == before);

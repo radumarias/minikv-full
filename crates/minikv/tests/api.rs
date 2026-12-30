@@ -65,6 +65,7 @@ mod store {
         let _: fn(&mut Store<D>, &[Change]) -> Result<u64, Error> = Store::<D>::write;
         let _: fn(&mut Store<D>, &[Write]) -> Result<u64, Error> = Store::<D>::write_timed;
         let _: fn(&mut Store<D>, &[Write]) -> Result<u64, Error> = Store::<D>::write_batch;
+        let _: fn(&mut Store<D>, &[u8], &[u8], &[u8]) -> Result<Option<u64>, Error> = Store::<D>::swap;
         let _: fn(&mut Store<D>) -> Result<u64, Error> = Store::<D>::compact;
         let _: fn(&mut Store<D>) -> Result<(), Error> = Store::<D>::refresh;
     }
