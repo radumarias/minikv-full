@@ -968,7 +968,7 @@ fn n8_five_hundred_connections() {
     assert!(!left.contains(&3), "the one that was quiet for the longest time is still there");
 }
 
-// rule: N9 v4
+// rule: N9 v5
 #[test]
 fn n9_nobody_else_writes_there() {
     let mut group = Group::running(3);
@@ -1025,7 +1025,7 @@ fn n9_nobody_else_writes_there() {
     assert_eq!(group.ask("get a"), "none");
 }
 
-// rule: N9 v4
+// rule: N9 v5
 #[test]
 fn n9_an_ordinary_store_stays_one() {
     let room = Room::new();
@@ -1043,7 +1043,7 @@ fn n9_an_ordinary_store_stays_one() {
     assert!(picture(&shop) == before);
 }
 
-// rule: N9 v4
+// rule: N9 v5
 #[test]
 fn n9_writes_that_may_not_count() {
     let mut group = Group::running(3);
