@@ -1307,7 +1307,7 @@ fn n3_with_too_few_nodes_there_is_only_retry() {
     ok(&group.ask(&format!("swap a {} z", &seen[6..])));
 }
 
-// rule: N9 v3, N13 v2
+// rule: N9 v4, N13 v2
 #[test]
 fn n9_no_swap_in_the_folder_of_a_node() {
     let mut group = Group::running(3);
