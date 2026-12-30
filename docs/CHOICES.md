@@ -63,6 +63,7 @@ What a contract left open and an agent decided on its own, with the reason. A pe
 | `store.rs`, `take_away_what_is_left_over` | The next write also takes `minikv.repair` away, and a `repair` of a store that is fine doesn't | The contract says that nothing changes then |
 | `target.rs`, `Target` | The copy is made in `FOLDER.unfinished` and gets its name at the end | A folder with the name FOLDER is whole, or it isn't there. What a kill leaves behind has a name that says so |
 | `target.rs`, `finish` | Whether somebody made something with the name FOLDER meanwhile is looked at right before the rename | The system has no call in std that refuses to replace an empty folder. Somebody who makes an empty one in the few microseconds between loses it, and anything with something in it stays |
+| `target.rs`, `open_folder` | The folder gets its rights last, after its name | Before that nobody else may open it. If the program is killed between the two, the copy is whole and has its name, and only its owner can read it |
 | `target.rs`, `rights_like` | A folder above the store that is closed to others closes the copy to them, too | They can't read the store, though its own rights say they could, and the copy may stand in an open place |
 | `target.rs`, `umask` | It is read from `/proc/self/status` | std has no way to ask for it. If it can't be read, the copy is for the owner alone |
 | `target.rs`, `is_ours` | A folder that somebody else left there isn't used | Its owner could open it again while the copy is made |

@@ -18,4 +18,8 @@ After: `minikv <dir> backup FOLDER` makes FOLDER, a store of its own with everyt
 
 **What can't be ruled out.** If somebody makes an empty folder with the name FOLDER in the few microseconds between the last look and the rename, the copy takes its place. A folder with anything in it stays.
 
+**What the first review found.** The folder got the rights of the store before it got its name. So a kill between the two could leave `FOLDER.unfinished` open to others. It gets its rights last now, and a new test looks at them all the time while a hundred copies are made.
+
+**Failed attempts:** none.
+
 **Undo:** the command is the switch. The copies are ordinary stores, and every earlier version can use them.

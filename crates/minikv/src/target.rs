@@ -121,30 +121,37 @@ impl Target {
         let _ = self.clear().and_then(|()| fs::remove_dir(&self.path));
     }
 
-    /// The copy of the store with this data is whole and safe. Gives it its rights and its name.
+    /// The copy of the store with this data is whole and safe. Gives it its name and its rights.
     // rule: S24 v1, S25 v1
     pub(crate) fn finish(&self, data: &Path) -> Result<()> {
         let rights = rights_like(data, fs::metadata(&self.path)?.gid())?;
-        // If the disk knows no rights, there are none to give.
-        let _ = self.open_up(rights);
-        File::open(&self.path)?.sync_all()?;
+        // If the disk knows no rights, there are none to give. Nobody else gets to the files as long as the folder is closed.
+        let _ = self.open_files(rights);
         if self.to.symlink_metadata().is_ok() {
             return refused(format!("{} is there already", self.to.display()));
         }
         fs::rename(&self.path, &self.to).map_err(|e| about(&self.to, e))?;
-        make_names_safe(&self.to).inspect_err(|_| {
-            let _ = fs::rename(&self.to, &self.path);
+        make_names_safe(&self.to).and_then(|()| self.open_folder(rights)).inspect_err(|_| {
+            let _ = fs::set_permissions(&self.to, Permissions::from_mode(0o700)).and_then(|()| fs::rename(&self.to, &self.path));
         })
     }
 
-    fn open_up(&self, rights: u32) -> Result<()> {
-        let set = |path: &Path, mode: u32| fs::set_permissions(path, Permissions::from_mode(mode));
-        for name in [DATA, NOTE] {
-            let path = self.path.join(name);
-            set(&path, fs::metadata(&path)?.mode() & 0o7777 & (rights & 0o066 | 0o600))?;
-        }
-        let keeps = fs::metadata(&self.path)?.mode() & 0o7000;
-        set(&self.path, keeps | rights & 0o077 & !umask() | 0o700)
+    fn open_files(&self, rights: u32) -> Result<()> {
+        [DATA, NOTE].into_iter().try_for_each(|name| {
+            let file = File::open(self.path.join(name))?;
+            let mode = file.metadata()?.mode() & 0o7777 & (rights & 0o066 | 0o600);
+            file.set_permissions(Permissions::from_mode(mode))?;
+            file.sync_all()
+        })
+    }
+
+    /// Only once its name is safe. Otherwise it could come back under the other name after a loss of power, and open.
+    // rule: S24 v1, S25 v1
+    fn open_folder(&self, rights: u32) -> Result<()> {
+        let folder = File::open(&self.to)?;
+        let keeps = folder.metadata()?.mode() & 0o7000;
+        let _ = folder.set_permissions(Permissions::from_mode(keeps | rights & 0o077 & !umask() | 0o700));
+        folder.sync_all()
     }
 }
 

@@ -69,7 +69,7 @@ Then the good records are copied into `minikv.repair` behind two new pages, the 
 
 `Store::backup` makes a store on another `Disk` out of what the index names. The first record says the number, so the copy goes on counting where the store was. The command holds the lock only until it has read what is there, like a `get`. After that others can write, and also tidy: the open file keeps its bytes, and a file never loses a record that somebody may be reading.
 
-The copy is made in a folder beside its place, `FOLDER.unfinished`, that nobody else can open. A sentence in it says that a copy is being made (`BEGUN` in `copying.rs`). As long as it stands there without `minikv.data`, every command calls the folder damaged. So nobody takes it for an empty store, whatever cuts the work short. When everything is safe, `target.rs` gives the folder the rights that the store has for others, but none that they couldn't use there, and then its name, in one step.
+The copy is made in a folder beside its place, `FOLDER.unfinished`, that nobody else can open. A sentence in it says that a copy is being made (`BEGUN` in `copying.rs`). As long as it stands there without `minikv.data`, every command calls the folder damaged. So nobody takes it for an empty store, whatever cuts the work short. When everything is safe, `target.rs` gives the folder its name in one step. Only once that name is safe, too, the folder gets the rights that the store has for others, but none that they couldn't use there.
 
 A folder with that second name that is there already is used only if it holds nothing but such a sentence and perhaps `minikv.new`. Then nothing in it can be missed. A lock on the folder keeps two backups from working in it at once, and goes away by itself with the program.
 
