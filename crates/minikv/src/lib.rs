@@ -10,6 +10,7 @@ mod layout;
 mod lines;
 mod network;
 mod reading;
+mod repairing;
 pub mod nodes;
 pub mod store;
 

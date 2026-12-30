@@ -6,8 +6,9 @@
 //! `reading.rs` says what counts after a write that was cut short.
 
 use crate::index::Index;
-use crate::layout::{add_record, Entry, Next, Page, Place, PAGE, START};
+use crate::layout::{add_record, Entry, Mark, Next, Page, Place, MARK_LEN, PAGE, START};
 use crate::reading::{read_pages, value_at, Found, Values};
+use crate::repairing::{bring_back, REPAIR};
 use std::collections::BTreeMap;
 use std::time::UNIX_EPOCH;
 use std::{fmt, io};
@@ -184,9 +185,21 @@ impl<D: Disk> Store<D> {
         Ok(store)
     }
 
-    /// STUB
-    pub fn repair(_disk: D) -> Result<(Self, Option<String>), Error> {
-        Err(Error::Limit("not yet"))
+    /// Opens the store also if it is damaged, and makes it then what it was after the last write that is still sure. Returns a
+    /// line for people that says what is lost, if it was damaged.
+    // rule: S21 v1, S22 v1
+    pub fn repair(disk: D) -> Result<(Self, Option<String>), Error> {
+        let mut store = Store { disk, found: Found::nothing(), settled: false, failed: false };
+        let damage = match store.look() {
+            Ok(()) if store.found.pages.is_some() => return Ok((store, None)),
+            Ok(()) => return Err(Error::Io(io::Error::new(io::ErrorKind::NotFound, "there is no store in it"))),
+            Err(Error::Damaged(damage)) => damage,
+            Err(e) => return Err(e),
+        };
+        let lost = bring_back(&mut store.disk, &damage)?;
+        store.look()?;
+        store.write_note()?;
+        Ok((store, Some(lost)))
     }
 
     fn look(&mut self) -> Result<(), Error> {
@@ -372,7 +385,7 @@ impl<D: Disk> Store<D> {
             return Ok(false);
         }
         let latest: Latest = entries.iter().map(|entry| (entry.key, *entry)).collect();
-        if end <= 2 * (START + self.found.index.bytes_with(&latest)) + SLACK {
+        if end <= 2 * (START + MARK_LEN as u64 + self.found.index.bytes_with(&latest)) + SLACK {
             return Ok(false);
         }
         match self.replace(&latest, self.number() + entries.len() as u64) {
@@ -468,11 +481,13 @@ impl<D: Disk> Store<D> {
     }
 
     /// A new file could have been left over by a program that was killed. It can be larger than all the rest.
-    // rule: S18 v2
+    // rule: S18 v2, S22 v1
     fn take_away_what_is_left_over(&mut self) {
-        if let Ok(Some(_)) = self.disk.len(NEW) {
-            // If that isn't possible, it doesn't matter for this write.
-            let _ = self.disk.remove(NEW);
+        for name in [NEW, REPAIR] {
+            if let Ok(Some(_)) = self.disk.len(name) {
+                // If that isn't possible, it doesn't matter for this write.
+                let _ = self.disk.remove(name);
+            }
         }
     }
 
@@ -486,7 +501,7 @@ impl<D: Disk> Store<D> {
 
     /// Makes a new file with everything that is there after the latest entries, and gives it the name of the old one once
     /// it is safe. The name itself isn't safe yet then. If anything fails, the old file stays.
-    // rule: S6 v1, S12 v2, S19 v1
+    // rule: S6 v1, S12 v2, S19 v1, S15 v4
     fn replace(&mut self, latest: &Latest, number: u64) -> Result<(), Error> {
         if self.disk.len(NEW)?.is_some() {
             self.disk.remove(NEW)?;
@@ -504,6 +519,8 @@ impl<D: Disk> Store<D> {
 
     fn write_new(&mut self, latest: &Latest, number: u64) -> Result<Found, Error> {
         let mut new = NewFile { now: Page { number, ..Page::EMPTY }, index: Index::default(), bytes: vec![], written: START };
+        let mark = Mark { number, end: START + MARK_LEN as u64 + self.found.index.bytes_with(latest) };
+        new.add(&mut self.disk, Entry { key: &mark.key(), value: None, end: None })?;
         for (key, place) in self.found.index.iter().filter(|(key, _)| !latest.contains_key(&key[..])) {
             let value = value_at(&self.disk, *place)?;
             new.add(&mut self.disk, Entry { key, value: Some(&value), end: place.end })?;
@@ -518,7 +535,7 @@ impl<D: Disk> Store<D> {
     }
 }
 
-/// A file that is being made, with one put for each key.
+/// A file that is being made: a mark, and one put for each key.
 struct NewFile {
     now: Page,
     index: Index,
@@ -532,7 +549,7 @@ impl NewFile {
         let place = Place { at: self.now.end, len: entry.len() as usize, before: self.now.sum, end: entry.end };
         self.now.sum = add_record(&mut self.bytes, self.now.sum, entry, Next::Loose);
         self.now.end += entry.len();
-        self.index.set(entry.key, Some(place));
+        self.index.set(entry.key, entry.value.map(|_| place));
         if self.bytes.len() >= PIECE {
             disk.write(NEW, self.written, &self.bytes)?;
             self.written = self.now.end;

@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 
+type Keys = BTreeMap<Vec<u8>, Vec<u8>>;
+
 const PAGES: usize = 8192;
 /// How many bytes the first record of a new file has, which says what number the store has where.
 pub const MARK: usize = 43;
@@ -83,7 +85,7 @@ pub fn without_the_mark(file: &[u8]) -> Vec<u8> {
 
 /// The number and the keys that the first version finds in this file, or nothing if it calls it damaged. Only for a file
 /// that nobody was killed over.
-pub fn first_version_reads(file: &[u8]) -> Option<(u64, BTreeMap<Vec<u8>, Vec<u8>>)> {
+pub fn first_version_reads(file: &[u8]) -> Option<(u64, Keys)> {
     let all = records(file);
     let (number, end) = pages(file).into_iter().max()?;
     if end != file.len() || all.last().map_or(PAGES, |r| r.to) != end || all.iter().any(|r| r.kind > 2 || r.flags & 64 != 0) {

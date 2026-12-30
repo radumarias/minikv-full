@@ -7,6 +7,10 @@ use minikv::store::{Change, Disk, Error, Store, Write};
 use std::collections::BTreeMap;
 
 type Keys = BTreeMap<Vec<u8>, Vec<u8>>;
+/// Each value with the moment at which it ends.
+type Timed = BTreeMap<Vec<u8>, (Vec<u8>, u64)>;
+/// A call at which the disk fails, how, and a seed if the power goes, too.
+type Hit = (u64, Fault, Option<u64>);
 
 const DATA: &str = "minikv.data";
 const PAGES: usize = 8192;
@@ -34,7 +38,7 @@ impl Repaired {
 pub struct Lived {
     pub disk: SimDisk,
     /// What the store holds after each number, with the ends. Nothing inside a batch.
-    states: Vec<Option<BTreeMap<Vec<u8>, (Vec<u8>, u64)>>>,
+    states: Vec<Option<Timed>>,
     /// The number that the store had when its present file was made.
     base: usize,
     timed: bool,
@@ -63,7 +67,7 @@ impl Lived {
                 Write::Plain(Change::Del(k)) => keys.remove(&k),
             };
             self.timed |= matches!(write, Write::PutFor(..));
-            self.states.push(Some(keys.clone()).filter(|_| !batch || n + 1 == writes.len()));
+            self.states.push((!batch || n + 1 == writes.len()).then(|| keys.clone()));
         }
         let number = if batch { store.write_batch(writes) } else { store.write_timed(writes) };
         assert_eq!(number.expect("the disk works"), self.states.len() as u64 - 1);
@@ -106,6 +110,11 @@ impl Lived {
         let same = |from: usize, to: usize| damaged.get(from..to) == Some(&whole[from..to]);
         let first = all.iter().take_while(|r| same(r.from, r.to)).count();
         let old = all.len() - (self.states.len() - 1 - self.base);
+        if (first, old, self.base) == (0, 1, 1) {
+            // The first write of all is damaged. That a compact came right after it changed nothing, and before it there was
+            // nothing. A new file says that a compact was there, and an old one can't.
+            return (!self.has_mark(whole)).then_some(0);
+        }
         let number = (first + self.base).checked_sub(old).filter(|_| first >= old)?;
         (self.base..=number).rev().find(|n| self.states[*n].is_some())
     }
@@ -121,7 +130,7 @@ impl Lived {
     }
 
     /// Puts this in the place of the file and repairs it. The disk can fail meanwhile.
-    pub fn check(&self, damaged: Vec<u8>, fault: Option<(u64, Fault, Option<u64>)>) -> Result<Repaired, String> {
+    pub fn check(&self, damaged: Vec<u8>, fault: Option<Hit>) -> Result<Repaired, String> {
         let whole = self.bytes();
         let disk = SimDisk::default();
         for (name, bytes) in self.disk.everything() {
@@ -189,7 +198,7 @@ impl Lived {
 /// Changes something in the file.
 fn blow(random: &mut Random, bytes: &mut Vec<u8>) {
     // Most of the file are the two pages, and more happens behind them.
-    let from = if random.one_in(4) { 0 } else { PAGES.min(bytes.len()) as u64 };
+    let from = if random.one_in(4) || bytes.len() <= PAGES { 0 } else { PAGES as u64 };
     let at = (from + random.below(bytes.len() as u64 - from)) as usize;
     let len = [1, 1, 1 + random.below(30), 1 + random.below(5000)][random.below(4) as usize];
     let to = (at + len as usize).min(bytes.len());
@@ -235,8 +244,8 @@ pub fn repair_story(seed: u64) -> Result<Repaired, String> {
             }
         }
         let fault = [Fault::Once, Fault::Broken, Fault::Killed][random.below(3) as usize];
-        let power = Some(random.number()).filter(|_| random.one_in(2));
-        let fault = Some((1 + random.below(12), fault, power)).filter(|_| random.one_in(2));
+        let power = random.one_in(2).then(|| random.number());
+        let fault = random.one_in(2).then(|| (1 + random.below(12), fault, power));
         all.add(lived.check(damaged, fault)?);
     }
     Ok(all)

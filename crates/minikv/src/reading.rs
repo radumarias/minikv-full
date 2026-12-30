@@ -10,15 +10,19 @@ const PIECE: usize = 256 * 1024;
 
 /// A window on the file, so that small records don't need a call of the disk each.
 // rule: S10 v1
-struct Window<'a, D: Disk> {
+pub(crate) struct Window<'a, D: Disk> {
     disk: &'a D,
     at: u64,
     bytes: Vec<u8>,
 }
 
-impl<D: Disk> Window<'_, D> {
+impl<'a, D: Disk> Window<'a, D> {
+    pub(crate) fn new(disk: &'a D) -> Self {
+        Window { disk, at: 0, bytes: vec![] }
+    }
+
     /// `len` bytes from `at` on, or nothing if the file ends before.
-    fn show(&mut self, at: u64, len: usize) -> io::Result<Option<&[u8]>> {
+    pub(crate) fn show(&mut self, at: u64, len: usize) -> io::Result<Option<&[u8]>> {
         if at < self.at || at + len as u64 > self.at + self.bytes.len() as u64 {
             self.bytes = read(self.disk, DATA, at, len.max(PIECE))?;
             self.at = at;
@@ -64,7 +68,7 @@ pub(crate) struct Values<'a, D: Disk>(Window<'a, D>);
 
 impl<'a, D: Disk> Values<'a, D> {
     pub(crate) fn new(disk: &'a D) -> Self {
-        Values(Window { disk, at: 0, bytes: vec![] })
+        Values(Window::new(disk))
     }
 
     // rule: S11 v2
@@ -115,7 +119,7 @@ impl Found {
         let pages = read_pages(disk)?;
         let newest = newest(&pages).ok_or_else(|| damaged("doesn't begin like a file of this program"))?;
         let mut found = Found { pages: Some(pages), len, ..Found::nothing() };
-        let mut window = Window { disk, at: 0, bytes: vec![] };
+        let mut window = Window::new(disk);
         found.read_records(&mut window, newest.end)?;
         found.compare(newest)?;
         found.now.number = newest.number;
@@ -178,7 +182,7 @@ impl Found {
 }
 
 /// The head of the record at `at`, if a record can stand there and ends no later than `end`.
-fn whole_head<D: Disk>(window: &mut Window<D>, at: u64, end: u64) -> io::Result<Option<Head>> {
+pub(crate) fn whole_head<D: Disk>(window: &mut Window<D>, at: u64, end: u64) -> io::Result<Option<Head>> {
     let room = end.saturating_sub(at);
     if room < HEAD as u64 {
         return Ok(None);

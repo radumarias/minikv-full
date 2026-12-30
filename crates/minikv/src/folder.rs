@@ -181,6 +181,15 @@ impl Disk for Folder {
         Ok(())
     }
 
+    /// Some disks know no second names, and then the system says that it isn't allowed.
+    // rule: S22 v1
+    fn link(&mut self, name: &str, second: &str) -> Result<()> {
+        fs::hard_link(self.at(name), self.at(second)).map_err(|e| match e.kind() {
+            ErrorKind::PermissionDenied | ErrorKind::TooManyLinks => ErrorKind::Unsupported.into(),
+            _ => self.about(second, e),
+        })
+    }
+
     fn remove(&mut self, name: &str) -> Result<()> {
         self.open.borrow_mut().remove(name);
         fs::remove_file(self.at(name)).map_err(|e| self.about(name, e))

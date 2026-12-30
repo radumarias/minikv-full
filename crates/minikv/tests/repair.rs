@@ -159,8 +159,13 @@ fn places_that_belong_to_no_write() {
         std::fs::write(dir.join(DATA), bytes).unwrap();
         let (out, code, said) = repair(dir);
         assert_eq!((out.as_str(), code), ("ok 10\n", 0), "{from}..{to}: {said}");
-        assert!(said.to_lowercase().contains("no write") && said.lines().count() == 1, "{said}");
-        assert_eq!(said.contains("nobody can see"), from < PAGES, "{said}");
+        if from >= 4096 && to <= PAGES {
+            // The newest page. It looks as if a write had been cut short, and the rest of the file makes up for it.
+            assert_eq!(said, "", "this is no damage");
+        } else {
+            assert!(said.contains("no write") && said.lines().count() == 1, "{from}..{to}: {said}");
+            assert_eq!(said.contains("nobody can see"), from < PAGES, "{said}");
+        }
         assert_eq!(say(dir, "scan"), (first(10), 0));
         for n in 1.. {
             if std::fs::remove_file(dir.join(format!("minikv.damaged-{n}"))).is_err() {
