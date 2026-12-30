@@ -33,3 +33,11 @@ path = "../../human/acceptance/0004-tidy.rs"
 [[test]]
 name = "hidden_0005_nodes"
 path = "../../human/acceptance/0005-nodes.rs"
+
+[[test]]
+name = "hidden_0006_swap"
+path = "../../human/acceptance/0006-swap.rs"
+
+[[test]]
+name = "hidden_0007_ends_on_nodes"
+path = "../../human/acceptance/0007-ends-on-nodes.rs"

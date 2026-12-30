@@ -1073,7 +1073,7 @@ fn are(answers: &[String], wanted: &[&str]) {
     }
 }
 
-// rule: N13 v1, N4 v2
+// rule: N13 v2, N4 v3
 #[test]
 fn n13_all_at_once_on_one_connection() {
     for n in [3, 1] {
@@ -1085,7 +1085,7 @@ fn n13_all_at_once_on_one_connection() {
 }
 
 /// Each line goes by what the lines before it did, though nothing of it is on any disk when they come.
-// rule: N13 v1, N2 v1
+// rule: N13 v2, N2 v1
 #[test]
 fn n13_each_line_knows_the_ones_before_it() {
     let group = Group::running(3);
@@ -1120,7 +1120,7 @@ fn surely(group: &Group, client: &mut Client, line: &[u8]) -> Vec<u8> {
     }
 }
 
-// rule: N4 v2, N13 v1
+// rule: N4 v3, N13 v2
 #[test]
 fn n4_all_forms_of_the_line() {
     let group = Group::running(1);
@@ -1225,7 +1225,7 @@ fn race(group: &mut Group, round: usize, trouble: impl FnOnce(&mut Group)) {
     assert_eq!(group.ask("get seat"), seat);
 }
 
-// rule: N13 v1, N2 v1
+// rule: N13 v2, N2 v1
 #[test]
 fn n13_ten_clients_want_the_same_seat() {
     let mut group = Group::running(3);
@@ -1234,7 +1234,7 @@ fn n13_ten_clients_want_the_same_seat() {
     }
 }
 
-// rule: N13 v1, N5 v2
+// rule: N13 v2, N5 v2
 #[test]
 fn n13_the_one_that_answers_is_killed() {
     all_seeds(0..3, |part| {
@@ -1259,7 +1259,7 @@ fn n13_the_one_that_answers_is_killed() {
     });
 }
 
-// rule: N13 v1, N2 v1
+// rule: N13 v2, N2 v1
 #[test]
 fn n13_a_node_that_was_asleep_says_nothing_old() {
     let group = Group::running(3);
@@ -1285,7 +1285,7 @@ fn n13_a_node_that_was_asleep_says_nothing_old() {
     }
 }
 
-// rule: N3 v1, N13 v1, N5 v2
+// rule: N3 v2, N13 v2, N5 v2
 #[test]
 fn n3_with_too_few_nodes_there_is_only_retry() {
     let mut group = Group::running(3);
@@ -1307,7 +1307,7 @@ fn n3_with_too_few_nodes_there_is_only_retry() {
     ok(&group.ask(&format!("swap a {} z", &seen[6..])));
 }
 
-// rule: N9 v1, N13 v1
+// rule: N9 v2, N13 v2
 #[test]
 fn n9_no_swap_in_the_folder_of_a_node() {
     let mut group = Group::running(3);
@@ -1342,7 +1342,7 @@ fn n9_no_swap_in_the_folder_of_a_node() {
 }
 
 /// One client sends short lines as fast as it can, and each needs a look at a long value. The others don't wait for it.
-// rule: N8 v1, N13 v1
+// rule: N8 v1, N13 v2
 #[test]
 fn n8_many_looks_at_a_long_value() {
     let mut group = Group::running(3);
@@ -2542,32 +2542,32 @@ fn all_in_order(from: u64, few: u64, settled: bool, what: impl Fn(u64) -> Story 
 }
 
 // rule: N2 v1
-// rule: N13 v1, N2 v1
+// rule: N13 v2, N2 v1
 #[test]
 fn n13_three_nodes_and_all_kinds_of_trouble() {
     the_check_works();
     all_in_order(0, 250, false, |_| THREE);
 }
 
-// rule: N13 v1, N2 v1
+// rule: N13 v2, N2 v1
 #[test]
 fn n13_five_nodes_and_all_kinds_of_trouble() {
     all_in_order(1_000, 100, false, |seed| if seed % 2 == 0 { FIVE } else { Story { keys: 1, ..FIVE } });
 }
 
-// rule: N13 v1, N2 v1
+// rule: N13 v2, N2 v1
 #[test]
 fn n13_slow_messages_and_many_restarts() {
     all_in_order(1_500, 100, false, |seed| Story { rest: 800, slow: true, ..if seed % 4 == 0 { FIVE } else { THREE } });
 }
 
-// rule: N3 v1, N13 v1
+// rule: N3 v2, N13 v2
 #[test]
 fn n3_a_swap_is_settled_by_the_next_answer() {
     all_in_order(2_000, 200, true, |seed| if seed % 4 == 0 { FIVE } else { Story { keys: 1 + seed as usize % 3, ..THREE } });
 }
 
-// rule: N3 v1, N5 v2, N13 v1
+// rule: N3 v2, N5 v2, N13 v2
 #[test]
 fn n3_no_swap_takes_longer() {
     all_seeds(3_000..3_000 + seeds(100), |seed| {
@@ -2578,7 +2578,7 @@ fn n3_no_swap_takes_longer() {
 }
 
 /// Ten want the seat, and the one that answers is killed, cut off or put to sleep at any moment.
-// rule: N13 v1
+// rule: N13 v2
 #[test]
 fn n13_only_one_wins_whatever_happens() {
     let nobody = AtomicU64::new(0);
@@ -2644,7 +2644,7 @@ fn n13_only_one_wins_whatever_happens() {
 }
 
 /// The one that answered is cut off with a write that nobody else has, and goes on being asked.
-// rule: N13 v1, N2 v1
+// rule: N13 v2, N2 v1
 #[test]
 fn n13_nothing_from_old_knowledge() {
     all_seeds(5_000..5_000 + seeds(200), |seed| {
