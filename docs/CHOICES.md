@@ -36,6 +36,7 @@ What a contract left open and an agent decided on its own, with the reason. A pe
 | `nodes.rs`, `save` | A node with a history that has worked with nobody since its start doesn't save whom it has met | It may still find that the others have another history, and then its files have to be as they were |
 | `network.rs`, `REPEAT` | The same message comes again after 60 seconds | The contract says 10 at least, and a message each 10 seconds would fill a log |
 | `network.rs`, `run` | It listens for a moment, stops, reads the files, and listens again | So nothing is made if the address is taken, and no client waits for a node that is still reading |
+| `connections.rs`, `Time` | In a long line all zeros but one in front of the SECONDS are left out while they come | The contract allows any number of them, and a node must not keep what a client sends without an end. A `load` keeps them, because it is alone |
 | `connections.rs`, a client that ends | What it had sent before is still carried out | The contract allows it: the write is carried out soon |
 | `folder.rs`, `of_node` | The files of a node have other names, and `minikv.data` isn't there | So the versions before this one take the folder for a damaged store and end with exit code 3 |
 | `network.rs`, `hold` | `minikv.txt` says by a lock that a node runs on the folder | It is never replaced, and the lock goes away by itself with the program |

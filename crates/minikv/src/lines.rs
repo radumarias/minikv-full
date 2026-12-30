@@ -46,7 +46,7 @@ pub(crate) fn parse(line: &[u8]) -> std::result::Result<Line, &'static str> {
 
 /// The value and the digits of the SECONDS, if the text ends with ` ttl ` and digits.
 // rule: S5 v2
-fn split_time(text: &[u8]) -> Option<(&[u8], &[u8])> {
+pub(crate) fn split_time(text: &[u8]) -> Option<(&[u8], &[u8])> {
     let digits = text.iter().rev().take_while(|b| b.is_ascii_digit()).count();
     let (before, digits) = text.split_at(text.len() - digits);
     before.strip_suffix(TTL).filter(|_| !digits.is_empty()).map(|value| (value, digits))

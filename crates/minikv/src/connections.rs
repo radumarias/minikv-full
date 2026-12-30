@@ -1,7 +1,7 @@
 //! What comes in: the lines of clients, and the messages of other nodes. Each client has two threads, one that reads its lines and
 //! one that writes the answers in the order of the lines. So a client that is slow holds up nobody else.
 
-use crate::lines::{LONGEST, LONGEST_SWAP};
+use crate::lines::{split_time, LONGEST, LONGEST_SWAP};
 use crate::network::{Event, Shared, HELLO};
 use crate::store::MAX_VALUE;
 use std::collections::BTreeMap;
@@ -24,6 +24,8 @@ const SILENT: Duration = Duration::from_secs(1);
 /// Nodes send no longer messages.
 const MESSAGE: usize = 16 << 20;
 const STACK: usize = 256 << 10;
+/// The largest number of SECONDS, 1000000000, has so many.
+const MOST_DIGITS: usize = 10;
 
 fn get<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
@@ -130,16 +132,45 @@ enum Line {
     TooLong,
 }
 
-/// How long a line can be that begins like this.
-// rule: N4 v3, N13 v2
-fn longest(line: &[u8]) -> usize {
-    if line.starts_with(b"swap ") { LONGEST_SWAP } else { LONGEST }
+/// Finds the SECONDS at the end of a line that is still coming, once the line is longer than one without them can be.
+#[derive(Default)]
+struct Time {
+    /// Where the digits of the SECONDS begin.
+    digits: Option<usize>,
+}
+
+impl Time {
+    /// Puts the next part behind the line. False if the line is too long now to be right, whatever comes. Any number of zeros may
+    /// stand in front of the SECONDS. They say nothing, so all but the last one are left out as soon as the line is long.
+    // rule: N4 v3, N13 v2, S7 v2, N8 v1
+    fn add(&mut self, line: &mut Vec<u8>, part: &[u8]) -> bool {
+        line.extend(part);
+        if line.starts_with(b"swap ") {
+            return line.len() <= LONGEST_SWAP;
+        }
+        if self.digits.is_none() && line.len() <= LONGEST {
+            return true;
+        }
+        self.digits = self.digits.or_else(|| begin_of_digits(line));
+        let Some(begin) = self.digits else { return false };
+        let zeros = line[begin..].iter().take_while(|b| **b == b'0').count();
+        line.drain(begin..(begin + zeros).min(line.len() - 1));
+        line.len() - begin <= MOST_DIGITS && line[begin..].iter().all(u8::is_ascii_digit)
+    }
+}
+
+/// Where the SECONDS of this long line begin, if they are what makes it so long.
+// rule: N4 v3, S7 v2
+fn begin_of_digits(line: &[u8]) -> Option<usize> {
+    let (_, digits) = split_time(line).filter(|_| line.starts_with(b"put "))?;
+    Some(line.len() - digits.len()).filter(|begin| *begin <= LONGEST)
 }
 
 /// The next line, or nothing if there is no whole one any more. What is too long to be right isn't kept.
 // rule: N4 v3, N8 v1
 fn next_line(input: &mut impl BufRead, mut on_bytes: impl FnMut()) -> io::Result<Option<Line>> {
     let mut line = vec![];
+    let mut time = Time::default();
     let mut too_long = false;
     loop {
         let bytes = match input.fill_buf() {
@@ -152,10 +183,7 @@ fn next_line(input: &mut impl BufRead, mut on_bytes: impl FnMut()) -> io::Result
         on_bytes();
         let end = bytes.iter().position(|b| *b == b'\n');
         let part = &bytes[..end.unwrap_or(bytes.len())];
-        if !too_long {
-            line.extend(part);
-            too_long = line.len() > longest(&line);
-        }
+        too_long = too_long || !time.add(&mut line, part);
         if too_long {
             line = vec![];
         }
@@ -359,6 +387,7 @@ fn write_answers(client: &Client, answers: &Receiver<Answer>) -> io::Result<()> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lines::parse;
 
     // rule: N8 v1
     #[test]
@@ -388,5 +417,61 @@ mod tests {
         assert_eq!(next(), Some(Line::TooLong));
         assert_eq!(next(), Some(Line::Whole(b"b".to_vec())));
         assert_eq!(next(), None, "a last line without a line feed isn't whole");
+    }
+
+    /// Whatever the pieces are in which a line comes, it is taken for the same as the whole line at once.
+    // rule: N4 v3, S7 v2, N8 v1
+    #[test]
+    fn long_lines_with_a_time() {
+        let line = |value: usize, end: &str| format!("put {} {}{end}", "k".repeat(1024), "v".repeat(value));
+        let zeros = "0".repeat(LONGEST);
+        let ends = [
+            "", " ttl", " ttl ", " ttl 60", " ttl 1000000000", " ttl 1000000001", " ttl 0", " ttl 60s", " ttl 6 0", " ttl 00000000000000060",
+            " ttl 60 ttl 60", " ttl x", "60",
+        ];
+        let mut lines: Vec<String> = [999_980, 999_995, 1_000_000, 1_000_001].iter().flat_map(|n| ends.map(|end| line(*n, end))).collect();
+        for end in ["", "60", "1000000001", "99999999999999999999999", "s", "060", " ttl 60", " ", "6 0"] {
+            lines.push(format!("put a 1 ttl {zeros}{end}"));
+            lines.push(format!("put a 1 ttl 7{zeros}{end}"));
+            lines.push(line(1_000_000, &format!(" ttl {zeros}{end}")));
+            lines.push(format!("put a 1 ttl {}{end}", "0".repeat(LONGEST - 13)));
+        }
+        lines.push(format!("del a ttl {zeros}60"));
+        let mut right = 0;
+        for piece in [1 << 16, 999, 1 << 21] {
+            for line in &lines {
+                let text = format!("{line}\nb\n");
+                let mut input = BufReader::with_capacity(piece, text.as_bytes());
+                let what = next_line(&mut input, || {}).unwrap().unwrap();
+                let end = &line[line.len().saturating_sub(20)..];
+                let taken = match &what {
+                    Line::TooLong => None,
+                    Line::Whole(line) => {
+                        assert!(line.len() <= LONGEST + 10 + piece, "{} bytes were kept", line.len());
+                        parse(line).ok()
+                    }
+                };
+                assert!(taken == parse(line.as_bytes()).ok(), "{} bytes that end with {end:?}, in pieces of {piece}", line.len());
+                right += usize::from(taken.is_some());
+                assert_eq!(next_line(&mut input, || {}).unwrap(), Some(Line::Whole(b"b".to_vec())));
+            }
+        }
+        assert!(right > 60, "only {right} lines were right");
+    }
+
+    // rule: N8 v1, S7 v2
+    #[test]
+    fn zeros_without_an_end_are_not_kept() {
+        let mut kept = 0;
+        let mut time = Time::default();
+        let mut line = b"put a 1 ttl ".to_vec();
+        for _ in 0..5000 {
+            assert!(time.add(&mut line, &[b'0'; 1 << 16]));
+            kept = kept.max(line.len());
+        }
+        assert!(kept <= LONGEST + (1 << 16), "{kept} bytes");
+        assert!(time.add(&mut line, b"60"));
+        assert_eq!(line, b"put a 1 ttl 60");
+        assert!(!time.add(&mut line, b"s"));
     }
 }
