@@ -142,6 +142,11 @@ impl SimDisk {
         self.0.borrow_mut().fault = Some((call, fault));
     }
 
+    /// Whether a call has failed since the last repair.
+    pub fn has_failed(&self) -> bool {
+        self.0.borrow().failed
+    }
+
     /// The disk works again. Says whether anything had failed.
     pub fn repair(&self) -> bool {
         let mut inside = self.0.borrow_mut();

@@ -81,6 +81,17 @@ impl Reference {
         (out, 0)
     }
 
+    /// Carries out the text that `batch` gets on stdin.
+    pub fn batch(&mut self, text: &[u8]) -> Answer {
+        let mut after = self.clone();
+        let has_compact = text.split(|b| *b == b'\n').any(|line| line == b"compact");
+        if has_compact || after.load(text).1 != 0 {
+            return (vec![], 2);
+        }
+        *self = after;
+        (format!("ok {}\n", self.number).into_bytes(), 0)
+    }
+
     fn line(&mut self, line: &[u8]) -> Option<u64> {
         if line == b"compact" {
             return Some(self.number);

@@ -26,6 +26,7 @@ fuzz_target!(|input: Input| {
     }
     if input.timed {
         store.write_timed(&[Write::PutFor(b"a".to_vec(), b"for a while".to_vec(), 1), Write::PutFor(b"t".to_vec(), vec![7; 9], 2)]).unwrap();
+        store.write_batch(&[Write::PutFor(b"t".to_vec(), vec![8; 5], 2), Write::Plain(Change::Del(b"c".to_vec()))]).unwrap();
         disk.wait(1000);
         store.refresh().unwrap();
     }

@@ -141,7 +141,7 @@ impl Head {
 
 /// Adds a record to `bytes`. Returns its checksum. `last` says that nothing more is written together with it.
 /// Without an end the bytes are the ones that the version before S14 writes.
-// rule: S14 v1, S15 v1
+// rule: S14 v1, S15 v2
 pub(crate) fn add_record(bytes: &mut Vec<u8>, before: u64, entry: Entry, last: bool) -> u64 {
     let kind = match entry {
         Entry { value: None, .. } => DEL,

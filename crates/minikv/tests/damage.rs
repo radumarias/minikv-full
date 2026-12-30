@@ -16,8 +16,8 @@ fn shown(disk: &SimDisk) -> Result<Shown, Error> {
     Ok((store.number(), pairs))
 }
 
-/// A store after some writes, one that was just made small, one whose last write was killed at its last call, and one
-/// with keys that end, of which one has ended.
+/// A store after some writes, one that was just made small, one whose last write was killed at its last call, one
+/// with keys that end, of which one has ended, and one whose last batch was killed at its last call.
 fn stores() -> Vec<SimDisk> {
     let write = |disk: &SimDisk| {
         let mut store = Store::open(disk.clone()).unwrap();
@@ -43,7 +43,13 @@ fn stores() -> Vec<SimDisk> {
     let put_for = |key: &str, seconds| Write::PutFor(key.into(), b"5".to_vec(), seconds);
     write(&timed).write_timed(&[put_for("a", 1000), put_for("milk", 1), put_for("b", 2000)]).unwrap();
     timed.wait(1000);
-    vec![plain, small, killed, timed]
+    let batch = SimDisk::default();
+    let mut store = write(&batch);
+    store.write_batch(&[put_for("a", 1000), put_for("b", 1000), put_for("c", 1000)]).unwrap();
+    batch.fail_at(batch.calls() + calls, Fault::Killed);
+    store.write_batch(&[put_for("d", 1000), Write::Plain(put("a", "2")), Write::Plain(put("b", "3"))]).unwrap_err();
+    batch.repair();
+    vec![plain, small, killed, timed, batch]
 }
 
 /// The store says the same as before, or that it is damaged, and then it touches nothing.
@@ -145,7 +151,7 @@ proptest! {
 
     // rule: S11 v1
     #[test]
-    fn several_blows_at_once(which in 0usize..4, blows in prop::collection::vec((any::<prop::sample::Index>(), any::<prop::sample::Index>(), 1usize..5000, 0u8..5), 1..4)) {
+    fn several_blows_at_once(which in 0usize..5, blows in prop::collection::vec((any::<prop::sample::Index>(), any::<prop::sample::Index>(), 1usize..5000, 0u8..5), 1..4)) {
         let disk = &stores()[which];
         let right = shown(disk).unwrap();
         let mut bytes = disk.bytes("minikv.data").unwrap();

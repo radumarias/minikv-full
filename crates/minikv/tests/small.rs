@@ -7,7 +7,7 @@ fn put(key: &str, value: &str) -> Change {
     Change::Put(key.into(), value.into())
 }
 
-// rule: S2 v1, S4 v2, S6 v1, S11 v1, S14 v1
+// rule: S2 v1, S4 v2, S6 v1, S11 v1, S14 v1, S16 v1
 #[test]
 fn a_short_life() {
     let disk = SimDisk::default();
@@ -20,7 +20,7 @@ fn a_short_life() {
     let mut store = Store::open(disk.clone()).unwrap();
     assert_eq!((store.number(), store.keys()), (4, vec![b"b".to_vec(), b"c".to_vec()]));
     store.write(&[put("d", "4")]).unwrap();
-    store.write_timed(&[Write::PutFor(b"b".to_vec(), b"5".to_vec(), 1)]).unwrap();
+    store.write_batch(&[Write::PutFor(b"b".to_vec(), b"5".to_vec(), 1), Write::Plain(put("d", "4"))]).unwrap();
     disk.wait(1000);
     store.compact().unwrap();
     store.refresh().unwrap();

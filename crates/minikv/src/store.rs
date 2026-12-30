@@ -213,6 +213,11 @@ impl<D: Disk> Store<D> {
         self.or_never_again(|store| store.add(writes.iter().map(|write| timed(write, now))))
     }
 
+    /// The same, but after a loss of power or an error all of the writes are there or none.
+    pub fn write_batch(&mut self, _writes: &[Write]) -> Result<u64, Error> {
+        Err(Error::Io(io::Error::other("this isn't built yet")))
+    }
+
     /// Writes a new file with only what counts and puts it in the place of the old one.
     // rule: S6 v1
     pub fn compact(&mut self) -> Result<u64, Error> {
