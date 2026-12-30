@@ -69,6 +69,197 @@ index bb47a37..3f3d9bb 100644
 +| [S15](../human/contracts/store.md#s15) What was stored before stays | 1 |  |  |  |  |
  | [S11](../human/contracts/store.md#s11) Damage is told | 1 | [is_the_known_one_and_goes_on](../crates/minikv/src/checksum.rs)<br>[from_bytes](../crates/minikv/src/layout.rs)<br>[fits](../crates/minikv/src/layout.rs)<br>[value_at](../crates/minikv/src/reading.rs)<br>[read](../crates/minikv/src/reading.rs)<br>[read_rest](../crates/minikv/src/reading.rs)<br>[write_note](../crates/minikv/src/store.rs) | [every_byte_that_changes](../crates/minikv/tests/damage.rs)<br>[every_length_that_is_too_short_and_a_lost_file](../crates/minikv/tests/damage.rs)<br>[the_small_files_can_not_mislead](../crates/minikv/tests/damage.rs)<br>[damage_that_comes_after_the_first_look](../crates/minikv/tests/damage.rs)<br>[several_blows_at_once](../crates/minikv/tests/damage.rs)<br>[a_short_life](../crates/minikv/tests/small.rs)<br>[a_damaged_file_stops_every_command](../crates/minikv/tests/trouble.rs)<br>[fuzz_target](../fuzz/fuzz_targets/damage.rs) |  | yes |
  | [S12](../human/contracts/store.md#s12) A disk that fails is told | 1 | [or_never_again](../crates/minikv/src/store.rs)<br>[settle](../crates/minikv/src/store.rs)<br>[replace](../crates/minikv/src/store.rs) | [after_an_error_only_looking_goes_on](../crates/minikv/tests/calls.rs)<br>[an_error_at_every_point](../crates/minikv/tests/simulated.rs)<br>[stories_of_many_blows](../crates/minikv/tests/simulated.rs)<br>[a_disk_without_room](../crates/minikv/tests/trouble.rs)<br>[answers_that_nobody_can_get](../crates/minikv/tests/trouble.rs) | [story](../crates/testkit/src/story.rs) | yes |
+diff --git a/human/acceptance/0001-store.rs b/human/acceptance/0001-store.rs
+index 892eec7..dd9ffa0 100644
+--- a/human/acceptance/0001-store.rs
++++ b/human/acceptance/0001-store.rs
+@@ -668,7 +668,7 @@ fn stories(count: u64, first: u64, troubles: &[Trouble]) {
+ // ================================================================ S1
+ 
+ /// Criterion 1, first half.
+-// rule: S1 v1
++// rule: S1 v2
+ #[test]
+ fn s1_a_killed_load_keeps_every_ok() {
+     for round in 0..6u64 {
+@@ -727,7 +727,7 @@ fn s1_a_killed_load_keeps_every_ok() {
+ }
+ 
+ /// The program is killed at any place, somebody looks, then the power goes: what was shown stays.
+-// rule: S1 v1
++// rule: S1 v2
+ #[test]
+ fn s1_what_was_shown_or_answered_survives_the_power() {
+     for seed in 0..1500u64 {
+@@ -753,7 +753,7 @@ fn s1_what_was_shown_or_answered_survives_the_power() {
+ }
+ 
+ /// Each single write, with the power gone right after its answer.
+-// rule: S1 v1
++// rule: S1 v2
+ #[test]
+ fn s1_the_power_goes_right_after_an_ok() {
+     for seed in 5000..5400u64 {
+@@ -932,7 +932,7 @@ fn s3_what_counts_and_what_does_not() {
+ }
+ 
+ /// All kinds of bytes, by commands. Compared with a plain map after every step.
+-// rule: S4 v1
++// rule: S4 v2
+ #[test]
+ fn s4_every_byte_comes_back() {
+     let room = Room::new();
+@@ -983,7 +983,7 @@ fn s4_every_byte_comes_back() {
+ }
+ 
+ /// By the calls, where keys and values can also hold a zero byte, and the longest ones fit.
+-// rule: S4 v1
++// rule: S4 v2
+ #[test]
+ fn s4_calls_against_a_plain_map() {
+     let sim = Sim::new(3);
+@@ -1027,7 +1027,7 @@ fn s4_calls_against_a_plain_map() {
+ // ================================================================ S5
+ 
+ /// Criterion 3, first part.
+-// rule: S5 v1
++// rule: S5 v2
+ #[test]
+ fn s5_stops_at_the_first_wrong_line() {
+     let room = Room::new();
+@@ -1039,7 +1039,7 @@ fn s5_stops_at_the_first_wrong_line() {
+ }
+ 
+ /// Criterion 3, second part: the answer comes while stdin stays open.
+-// rule: S5 v1
++// rule: S5 v2
+ #[test]
+ fn s5_answers_before_it_waits() {
+     let room = Room::new();
+@@ -1065,7 +1065,7 @@ fn s5_answers_before_it_waits() {
+ }
+ 
+ /// Criterion 3, third and fourth part.
+-// rule: S5 v1
++// rule: S5 v2
+ #[test]
+ fn s5_an_empty_line_and_no_last_line_break() {
+     let room = Room::new();
+@@ -1079,7 +1079,7 @@ fn s5_an_empty_line_and_no_last_line_break() {
+     load(&two, b"put b 2\ncompact").is(0, "ok 3\nok 3\n");
+ }
+ 
+-// rule: S5 v1
++// rule: S5 v2
+ #[test]
+ fn s5_every_kind_of_wrong_line() {
+     let room = Room::new();
+@@ -1118,7 +1118,7 @@ fn s5_every_kind_of_wrong_line() {
+     }
+ }
+ 
+-// rule: S5 v1
++// rule: S5 v2
+ #[test]
+ fn s5_lines_that_are_right() {
+     let room = Room::new();
+@@ -1230,7 +1230,7 @@ fn s6_small_in_every_shape() {
+ // ================================================================ S7, S8
+ 
+ /// Criterion 5: what is typed wrong, without a store and with one.
+-// rule: S7 v1
++// rule: S7 v2
+ #[test]
+ fn s7_typed_wrong_changes_nothing() {
+     let room = Room::new();
+@@ -1277,7 +1277,7 @@ fn s7_typed_wrong_changes_nothing() {
+ }
+ 
+ /// An empty name for the folder, and no words at all.
+-// rule: S7 v1
++// rule: S7 v2
+ #[test]
+ fn s7_no_name_for_the_folder() {
+     let room = Room::new();
+@@ -1294,7 +1294,7 @@ fn s7_no_name_for_the_folder() {
+ }
+ 
+ /// The limits of the calls: a wrong change anywhere among others, and none of them is carried out.
+-// rule: S7 v1
++// rule: S7 v2
+ #[test]
+ fn s7_the_calls_refuse_what_is_too_long() {
+     let sim = Sim::new(1);
+diff --git a/human/acceptance/COMMITMENT.md b/human/acceptance/COMMITMENT.md
+index 9724dda..ae9c1de 100644
+--- a/human/acceptance/COMMITMENT.md
++++ b/human/acceptance/COMMITMENT.md
+@@ -8,5 +8,6 @@ The tests exist, but the agent that writes the code may not see them. For each c
+ |---|---|---|
+ | [1. The store](../changes/0001-store.md) | `human/acceptance/0001-store.rs` | `9d0ee7a9c58a88634016732f308d387aaedff50a9a6b756ee323cfe1e14485a4` |
+ | The same, corrected after the first build | the same | `f5d943dde12085c5055c7db0cd215db3566d058bb9785384f2ac7102ff2f971d` |
++| The same with [2. Keys that end by themselves](../changes/0002-ends.md): only comments differ, which name S1, S4, S5 and S7 at version 2 | the same | `e3a991f2a578d3ae70a692674c74acfe1683e1f36e0444931f11a5376042216a` |
+ 
+ The correction: a helper of the tests stopped with an error of its own where the contract says that there is simply nothing to read. That made the tests of S11 red although the program was right. Four lines of the helper changed. No test was added, taken away or asks for anything else. The person can compare the two files, which the session that wrote them keeps.
+diff --git a/human/changes/0002-ends.md b/human/changes/0002-ends.md
+new file mode 100644
+index 0000000..f4a9b42
+--- /dev/null
++++ b/human/changes/0002-ends.md
+@@ -0,0 +1,53 @@
++> **HUMAN PART, AI-SIMULATED.** An AI plays the person here. The agent that proposed the contract put this page together from the person's written answers.
++
++# 2. Keys that end by themselves
++
++The contract: [Store](../contracts/store.md), S14 and S15, and version 2 of S1, S4, S5 and S7. The issue: [0002-ends](../../issues/0002-ends.md). What a page like this has to hold comes from [the start](../sources/README.md#start).
++
++## The brief
++
++> Some of what I store is only good for a while, like a login. `minikv <dir> put K V ttl SECONDS` stores a value that is gone by itself after that many seconds. For example, after `minikv shop put session anna ttl 1800`, `get session` prints `anna` for half an hour, and then it is as if the key had never been there. The same goes for a line `put K V ttl SECONDS` in `load`. Everything that I have stored so far must keep working.
++
++## The guesses and the answers
++
++| Guess of the agent | What the person said |
++|---|---|
++| 1. The clock of the computer decides, also while it is off. With a wrong clock keys end too early or too late, and one that was gone can come back for a while | "Yes, the computer's ordinary clock, and the time runs on while the computer is off. If somebody sets the clock wrong, such a key may last longer or be gone too early, also for good if somebody says `compact` just then. But an older value never comes back, and keys without an end are never touched. Please say the part about `compact` in the list, as the check asks for." |
++| 2. A line of a `load` that ends with ` ttl ` and digits has a time from now on. Up to now that was part of the value | "Yes." |
++| 3. In a `load`, a time that is almost right is part of the value, and digits that aren't allowed are a wrong line. The command refuses both | "Yes. In `load` only digits that aren't allowed, 0 or more than 1000000000, make a wrong line, rather than a value that stays for ever. As a command everything that isn't plain digits is typed wrong, 2." |
++| 4. When a key ends, the value before it doesn't come back | "Yes, an older value never comes back." |
++| 5. Only the last `put` counts for the time | "Yes, the last `put` counts: without a time the key stays for ever, with a time that starts anew." |
++| 6. The version before this one can't read a file with such keys in it, and says that it is damaged | "Fine. My old stores simply have to work, without a step by hand; the old program needn't be able to read them afterwards." |
++| 7. Ended keys take room until the next `compact` | "Yes, that may take room until the next `compact`." |
++| 8. Nothing shows the times, and a copy with `scan` and `load` has lost them | "Right, and I need no command to ask for the time or to change it." |
++| 9. The time begins when the write is carried out, and a `scan` goes by one moment | "Do it as you say, a second early or late doesn't matter to me." |
++| 10. Zeros in front are fine, up to 10 digits in all. `TTL` in capitals isn't `ttl` | **Corrected:** "Zeros in front are fine, but see clash 3. `TTL` as you say." |
++| 11. `put K ttl 5` in a `load` stores the value `ttl 5`. With two spaces the value is empty and has a time | "Yes, `put K ttl 5` stores the text `ttl 5`, as it did before. With two spaces I have nothing special in mind: do it as you say." |
++
++## The clashes and the answers
++
++Another agent checked the proposal. The agent that proposed it got only the answers, so the left column says which place it took them to be about.
++
++| Where | What the person said | What it became |
++|---|---|---|
++| 1. A first `put` with `ttl` that was cut short, and then the version before this one goes on with the store | "(a). A write that never got its `ok` may be there or not, I don't care, and the old program needn't work with such a store. Let the text say so." | A constraint on the new kind of record |
++| 2. The line `put K ttl 5` | "(a), the value is `ttl 5`, as it did before." | S5, as it was proposed |
++| 3. Zeros in front, and at most 10 digits | "(b). It's a whole number from 1 to 1000000000 in digits, as `INTERFACE.md` says, however many zeros stand in front." | S7 |
++| 4. A clock that is changed | "(b), leave it open. If the clock was wrong, such a key may last longer or be gone too early." | A constraint: more is not promised for a wrong clock |
++
++To the criteria: "They say what I mean. In 4, a second early or late doesn't matter. In 6 or beside it, `ttl 00000000060` is allowed too, because of clash 3."
++
++The comments in [the hidden tests of the store](../acceptance/0001-store.rs) name the new versions of the rules: "Only comments may differ there, and the new line should say so." So does [the promise](../acceptance/COMMITMENT.md).
++
++## Acceptance criteria
++
++1. **S14, S4** *Given* a new store, *when* somebody says `put session anna ttl 2`, *then* it prints `ok 1`, and `get session` right after it prints `anna`. More than 2 seconds after the `ok`, `get session` prints nothing with exit code 1, `scan` prints nothing with exit code 0, and the next `put` prints `ok 2`.
++2. **S14** *Given* `put milk 2` and then `put milk 3 ttl 1`, *when* more than a second has passed, *then* `get milk` prints nothing with exit code 1, and never the old `2`, also after a `compact`.
++3. **S14** *Given* `put a 1 ttl 1` and then `put a 2`, *when* more than a second has passed, *then* `get a` prints `2`. And *given* `put b 1 ttl 1` and then `put b 2 ttl 1000`, *then* `get b` still prints `2` as well.
++4. **S1, S14** *Given* `put a 1 ttl 3` and `put b 2 ttl 1000` with their `ok`, *when* the power goes and comes back, or somebody says `compact`, *then* `a` is gone 3 seconds after its `put`, give or take one, and `b` is still there.
++5. **S5** *Given* a `load` that gets the lines `put a x y ttl 1000`, `put b 1 ttl 5s`, `put c ttl 5`, `put d  ttl 1000`, `put e 1 ttl 7 ttl 1000` and `put f 1 ttl 0`, *when* it ends, *then* it has printed `ok 1` to `ok 5`, its exit code is 2, and `scan` prints the values `x y`, `1 ttl 5s`, `ttl 5`, an empty one and `1 ttl 7` for `a` to `e`.
++6. **S7** *Given* no folder `shop`, *when* somebody says `minikv shop put a 1 ttl`, or `put a 1 ttl` with `0`, `1000000001`, `-5`, `+5`, `1.5`, `5s` or an empty word behind it, or `put a 1 TTL 5`, *then* the exit code is 2, stdout stays empty and there is still no folder `shop`. `put a 1 ttl 1000000000` prints `ok 1`, and `put a 1 ttl 00000000060` prints `ok 2` and lasts for a minute.
++7. **S14, S6** *Given* a store with `keep` = `1` and 1000 keys that were put with values of 100 bytes and `ttl 1`, *when* more than a second has passed and somebody says `compact`, *then* it prints `ok 1001`, and all files together have at most 10,000 bytes and 37 more.
++8. **S15** *Given* a store that the version before this one has written, *when* this version works on it, *then* `get` and `scan` print the same as before, and `put`, with `ttl` and without, prints the next number. And *given* the same commands without `ttl` in both versions, *then* the files are the same, byte by byte.
++
++That the end survives a loss of power is simulated with a **Disk** that has a clock of its own.
 diff --git a/human/contracts/CONTRACTS.md b/human/contracts/CONTRACTS.md
 index 1d4c0c6..0315de7 100644
 --- a/human/contracts/CONTRACTS.md
@@ -89,7 +280,7 @@ index 1d4c0c6..0315de7 100644
 -| [Store](store.md) | Keys and values on the disk, and the commands of `minikv` | S1 to S13 |
 +| [Store](store.md) | Keys and values on the disk, and the commands of `minikv` | S1 to S15 |
 diff --git a/human/contracts/store.md b/human/contracts/store.md
-index 376190d..a4f1260 100644
+index 376190d..36d03f3 100644
 --- a/human/contracts/store.md
 +++ b/human/contracts/store.md
 @@ -2,11 +2,11 @@
@@ -227,12 +418,12 @@ index 376190d..a4f1260 100644
 +* <a id="s5"></a>**S5 v2 Load works line by line.** `load` carries out its lines in their order and prints `ok N` for each. It prints the answer to every line that it has received whole before it waits for more. At the first line that is wrong it stops with exit code 2: the lines before it are done and answered, that line and all after it are not carried out. Wrong is every line that isn't exactly `put K V`, `put K V ttl SECONDS`, `del K` or `compact`, also an empty one, `del a b`, and `compact` with something behind it. If what stands behind `put K ` ends with a space, `ttl`, a space and only digits, then the digits are the SECONDS and V is what stands before that space, also if V is empty then. Such a line is wrong if the SECONDS aren't allowed ([S7](#s7)). Every other `put` is one without a time, and V is everything behind `put K `, as before: `put a 1 ttl 5s` stores `1 ttl 5s`, and `put a ttl 5` stores `ttl 5`. The last line counts also without a line feed at its end.
  * <a id="s6"></a>**S6 v1 Compact keeps everything and makes it small.** After `compact`, `get`, `scan` and the number are the same as before. All files of the store together have at most 10,000 bytes, and for each key the bytes of the key, the bytes of its value and 32 more.
 -* <a id="s7"></a>**S7 v1 Typed wrong changes nothing.** An unknown command, a missing or extra argument, an empty name for the folder, an empty key, a key of more than 1024 bytes or a value of more than 1,000,000 bytes ends with exit code 2 and a message on stderr. Nothing is printed on stdout, and no folder or file is made or changed. For a wrong line of a `load`, [S5](#s5) says what happens.
-+* <a id="s7"></a>**S7 v2 Typed wrong changes nothing.** An unknown command, a missing or extra argument, an empty name for the folder, an empty key, a key of more than 1024 bytes, a value of more than 1,000,000 bytes, another word where `ttl` belongs or SECONDS that aren't allowed ends with exit code 2 and a message on stderr. Nothing is printed on stdout, and no folder or file is made or changed. SECONDS are 1 to 10 digits and nothing else, and as a number 1 to 1,000,000,000. Zeros in front change nothing: `060` is 60. For a wrong line of a `load`, [S5](#s5) says what happens.
++* <a id="s7"></a>**S7 v2 Typed wrong changes nothing.** An unknown command, a missing or extra argument, an empty name for the folder, an empty key, a key of more than 1024 bytes, a value of more than 1,000,000 bytes, another word where `ttl` belongs or SECONDS that aren't allowed ends with exit code 2 and a message on stderr. Nothing is printed on stdout, and no folder or file is made or changed. SECONDS are digits and nothing else, and as a number 1 to 1,000,000,000. Zeros in front change nothing, however many there are: `060` is 60. For a wrong line of a `load`, [S5](#s5) says what happens.
  * <a id="s8"></a>**S8 v1 Looking changes nothing.** `get` and `scan` make no folder and no file, and change none. In a folder that isn't there or has no store in it, `get` ends with 1 and `scan` prints nothing and ends with 0. If `<dir>` is a file and not a folder, that is trouble for every command: exit code 3, and the file stays as it is.
  * <a id="s9"></a>**S9 v1 Several at once.** When several programs work on the same folder at the same time, the result is as if their commands, and the single lines of a `load`, had come one after the other. They wait for each other and don't fail because of it. A `load` that waits for its next line, and a `get`, `scan` or `load` that waits for somebody to read what it prints, hold up nobody.
  * <a id="s10"></a>**S10 v1 A hundred thousand keys.** With 100,000 keys of up to 20 bytes and values of 100 bytes, `load` from a file writes them within 5 minutes, and each of `get`, `put`, `del`, `scan` and `compact` takes less than 5 seconds. This is measured with the release build on a computer with an SSD.
  * <a id="s13"></a>**S13 v1 Nothing else is printed.** Stdout holds the answers of the table above and nothing else. When the exit code is 0 or 1, stderr stays empty. There are no colors, no version command and no help command: `--help` is typed wrong, like any other unknown word, and the message on stderr then says how to type it.
-+* <a id="s14"></a>**S14 v1 A key can end by itself.** After `put K V ttl SECONDS` the key is there until that many seconds have passed since the write was carried out, and from then on it is gone for every command, as if somebody had said `del K` at that moment: `get` doesn't find it, `scan` leaves it out, and an older value under the same key doesn't come back. The clock of the computer counts, also while no program runs or the computer is off. That a key ends is no write: the number stays as it is. Only the last write of a key says when it ends. So a `put` without `ttl` stays for good, and one with `ttl` starts anew. `get`, `scan`, `compact` and a restart don't make the time longer or shorter. A key that has ended takes no room any more after the next `compact`.
++* <a id="s14"></a>**S14 v1 A key can end by itself.** After `put K V ttl SECONDS` the key is there until that many seconds have passed since the write was carried out, and from then on it is gone for every command, as if somebody had said `del K` at that moment: `get` doesn't find it, `scan` leaves it out, and an older value under the same key doesn't come back. The clock of the computer counts, also while no program runs or the computer is off. That a key ends is no write: the number stays as it is. Only the last write of a key says when it ends. So a `put` without `ttl` stays for good, and one with `ttl` starts anew. `get`, `scan`, `compact` and a restart don't make the time longer or shorter. Keys without a time are never touched by any of this. A key that has ended takes no room any more after the next `compact`.
 +  *Depends on:* [S4 v2](#s4)
 +* <a id="s15"></a>**S15 v1 What was stored before stays.** A store that the version before this one has written reads the same as it did there, none of its keys ends by itself, and every command works on it. As long as nothing was put with `ttl`, the files are the same as the ones that the version before writes, so that version can go on with them.
  
@@ -244,7 +435,7 @@ index 376190d..a4f1260 100644
  * Every command reads and checks the whole file. All keys have to fit into memory, but not the values.
 -* `minikv.data` only grows until somebody says `compact`. That needs room for the new file beside the old one.
 +* One command, and one line of a `load`, goes by one moment. It is taken once the command has its turn and has read the file, so waiting for others uses up no time of the value. A `scan` whose answer is read slowly still shows what was there at that moment. Lines of a `load` that came together may go by the same moment.
-+* What is stored is the moment of the end, in milliseconds since the start of 1970, and not how long it takes until then. If somebody sets the clock of the computer forward, keys end earlier. If somebody sets it back, they end later, and one that was gone can be there again until its time comes once more, unless a `compact` took it away in between.
++* What is stored is the moment of the end, in milliseconds since the start of 1970, and not how long it takes until then. If somebody sets the clock of the computer forward, keys end earlier. If somebody sets it back, they end later, and one that was gone can be there again until its time comes once more. If somebody says `compact` while the clock is wrong, what is gone by that clock is gone for good. More is not promised for a clock that is wrong or was changed. But an older value never comes back, and a key without a time is never touched.
 +* `minikv.data` only grows until somebody says `compact`. A key that has ended still takes its room until then. That needs room for the new file beside the old one.
  * The first `put`, `del`, `load` or `compact` also makes the folders above `<dir>` if they are missing. `load` makes the folder even if no line comes.
  * A line for `load` ends with a line feed, and nothing else is taken off: a carriage return is part of the value. The last line may end without one. `put K` without a space behind K is wrong, `put K ` with nothing behind the space stores an empty value. An empty line is wrong.
@@ -255,7 +446,7 @@ index 376190d..a4f1260 100644
 +* After `Io` from `write`, `write_timed`, `compact` or `refresh`, this `Store` refuses everything else but `get`, `keys` and `number`. A new `open` goes on.
 +* There is no flag to switch this off. The store was the first version, and nothing existed that it could break. For keys that end, the word `ttl` is the switch: who doesn't use it gets the same answers and the same files as before, but for lines of a `load` whose value ends with ` ttl ` and digits.
  * The layout of `minikv.data` has a version in it. A later program can read these files, or says that it can't.
-+* A `put` with `ttl` is a new kind of record, and all else in the layout stays. The version before this one doesn't know that kind: it says that the file is damaged, with exit code 3, and changes nothing. After all such keys have ended or were replaced or deleted, a `compact` by this version makes a file that the older one reads again.
++* A `put` with `ttl` is a new kind of record, and all else in the layout stays. The version before this one doesn't know that kind: it says that the file is damaged, with exit code 3, and changes nothing. Only a first such `put` that was cut short before its `ok` can go unnoticed there, and is dropped then by the next write of the older version. After all such keys have ended or were replaced or deleted, a `compact` by this version makes a file that the older one reads again.
  
  ## 5. When things fail
  
