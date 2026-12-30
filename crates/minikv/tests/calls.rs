@@ -117,7 +117,7 @@ fn refresh_catches_up_with_others() {
     }
 }
 
-// rule: S12 v1
+// rule: S12 v2
 #[test]
 fn after_an_error_only_looking_goes_on() {
     let disk = SimDisk::default();

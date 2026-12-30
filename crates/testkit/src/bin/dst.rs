@@ -1,7 +1,7 @@
 //! Long simulations: `dst store <first seed> <how many>`.
 
 use std::process::exit;
-use testkit::{story, Told};
+use testkit::{story, story_of_large_values, Told};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -11,8 +11,10 @@ fn main() {
         exit(2);
     };
     let mut all = Told::default();
-    for seed in *first..first + count {
-        match story(seed) {
+    // The large ones take some hundred times as long, so there are fewer of them.
+    let large = (*first..first + count / 200).map(|seed| (seed, story_of_large_values(seed)));
+    for (seed, told) in (*first..first + count).map(|seed| (seed, story(seed))).chain(large) {
+        match told {
             Ok(told) => {
                 all.writes += told.writes;
                 all.kills += told.kills;

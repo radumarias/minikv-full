@@ -26,6 +26,8 @@ struct Story {
     /// As many were seen in the store. They have to stay too, unless the disk has an error: a write that never got its
     /// `ok` may go then, says the contract under "Out of scope".
     shown: usize,
+    /// Values are so large that the store has to tidy.
+    large: bool,
     /// The disk had an error, and nothing got its `ok` since then.
     doubt: bool,
     told: Told,
@@ -46,8 +48,18 @@ fn after(writes: &[(Write, u64)], now: u64) -> BTreeMap<Vec<u8>, Vec<u8>> {
 }
 
 /// Tells the story of this seed. The error says what was wrong with the store.
-// rule: S1 v2, S2 v1, S3 v1, S6 v1, S12 v1, S14 v1, S16 v1
+// rule: S1 v2, S2 v1, S3 v1, S6 v1, S12 v2, S14 v1, S16 v1
 pub fn story(seed: u64) -> Result<Told, String> {
+    tell(seed, false)
+}
+
+/// The same with values so large that the files get too big again and again.
+// rule: S18 v1, S19 v1
+pub fn story_of_large_values(seed: u64) -> Result<Told, String> {
+    tell(seed, true)
+}
+
+fn tell(seed: u64, large: bool) -> Result<Told, String> {
     let mut story = Story {
         disk: SimDisk::default(),
         random: Random::new(seed),
@@ -55,6 +67,7 @@ pub fn story(seed: u64) -> Result<Told, String> {
         halves: BTreeSet::new(),
         safe: 0,
         shown: 0,
+        large,
         doubt: false,
         told: Told::default(),
         wrong: None,
@@ -111,10 +124,21 @@ impl Story {
             self.wrong = Some(format!("answered {number} to write number {}", self.history.len()));
         }
         self.told.writes += writes.len() as u64;
+        self.check_size();
         self.safe = number as usize;
         self.shown = self.safe;
         self.doubt = false;
         Ok(())
+    }
+
+    /// After an `ok` the files are small, unless the disk failed and so the tidying may have failed.
+    fn check_size(&mut self) {
+        let there = after(&self.history, self.disk.now());
+        let compacted: usize = 8192 + 200 + there.iter().map(|(k, v)| k.len() + v.len() + 23).sum::<usize>();
+        let (size, most) = (self.disk.size(), 2 * compacted + 2_000_000);
+        if size > most && !self.disk.has_failed() {
+            self.wrong = Some(format!("has {size} bytes in its files, and {most} are allowed"));
+        }
     }
 
     fn one(&mut self) -> Write {
@@ -122,7 +146,7 @@ impl Story {
         if self.random.one_in(4) {
             return Write::Plain(Change::Del(key));
         }
-        let len = [0, 3, 40, 700][self.random.below(4) as usize];
+        let len = if self.large { [3, 90_000, 400_000, 700_000] } else { [0, 3, 40, 700] }[self.random.below(4) as usize];
         let value = self.random.bytes(len);
         if self.random.one_in(2) {
             return Write::PutFor(key, value, 1 + self.random.below(6));

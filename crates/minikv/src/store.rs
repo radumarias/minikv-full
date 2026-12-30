@@ -253,7 +253,7 @@ impl<D: Disk> Store<D> {
     }
 
     /// After an error nobody knows what is on the disk, so this store writes nothing any more. A new one looks again.
-    // rule: S12 v1
+    // rule: S12 v2
     fn or_never_again(&mut self, step: impl FnOnce(&mut Self) -> Result<u64, Error>) -> Result<u64, Error> {
         if self.failed {
             return Err(Error::Io(io::Error::other("an earlier write failed, so the store has to be opened again")));
@@ -321,7 +321,7 @@ impl<D: Disk> Store<D> {
     /// Before the first write: makes sure that what this store builds on is on the disk. An earlier program may have been
     /// killed or have failed after it wrote something, and a sync that went well since then proves nothing. So
     /// whatever got no `ok` for sure is written again.
-    // rule: S1 v2, S2 v1, S12 v1
+    // rule: S1 v2, S2 v1, S12 v2
     fn settle(&mut self) -> Result<(), Error> {
         if self.settled {
             return Ok(());
@@ -375,7 +375,7 @@ impl<D: Disk> Store<D> {
 
     /// Makes a new file, and gives it the name of the old one once it is safe. If anything fails before that, the old
     /// one stays.
-    // rule: S6 v1, S12 v1
+    // rule: S6 v1, S12 v2
     fn replace(&mut self, write: impl FnOnce(&mut Self) -> Result<Found, Error>) -> Result<u64, Error> {
         if self.disk.len(NEW)?.is_some() {
             self.disk.remove(NEW)?;

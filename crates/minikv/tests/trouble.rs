@@ -207,7 +207,7 @@ fn a_store_can_be_loaded_from_its_own_scan() {
     assert_eq!(shell(dir.path(), line), (b"ok 6000\n".to_vec(), 0));
 }
 
-// rule: S12 v1
+// rule: S12 v2
 #[test]
 fn a_disk_without_room() {
     let dir = tempdir().unwrap();
@@ -227,7 +227,7 @@ fn a_disk_without_room() {
     assert_eq!(say(dir.path(), "put b 2"), ("ok 3\n".into(), 0));
 }
 
-// rule: S12 v1, S13 v1
+// rule: S12 v2, S13 v1
 #[test]
 fn answers_that_nobody_can_get() {
     let dir = tempdir().unwrap();

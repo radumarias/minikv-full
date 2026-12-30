@@ -185,7 +185,7 @@ fn old_files() -> [(&'static str, Vec<u8>); 2] {
 }
 const OLD_SCAN: &str = "bread\t3 ttl 5\neggs\t6 ttl 1000\nempty\t\nmilk\t4\n";
 
-// rule: S15 v2
+// rule: S15 v3
 #[test]
 fn a_store_of_the_version_before() {
     let dir = tempdir().unwrap();
@@ -204,7 +204,7 @@ fn a_store_of_the_version_before() {
     assert_eq!(shown(&disk), "bread=3 ttl 5 eggs=6 ttl 1000 empty= milk=4", "none of its keys ends");
 }
 
-// rule: S15 v2
+// rule: S15 v3
 #[test]
 fn without_a_time_the_files_are_the_same_as_before() {
     let disk = SimDisk::default();
