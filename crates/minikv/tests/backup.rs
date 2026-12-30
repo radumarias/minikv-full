@@ -7,10 +7,12 @@ mod group;
 use group::Group;
 use minikv::store::{Change, Error, Store, Write};
 use program::*;
+use std::collections::BTreeSet;
 use std::fs::{self, Permissions};
 use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 use tempfile::tempdir;
 use testkit::{Fault, Random, SimDisk};
@@ -530,6 +532,34 @@ fn who_can_read_the_copy() {
         std::os::unix::fs::chown(unfinished(&copy), Some(65534), Some(65534)).unwrap();
         assert_eq!(backup(dir, &copy), refused());
     }
+}
+
+/// The folder gets the wider rights only once it has its name, so that a kill leaves nothing behind that others can open.
+// rule: S24 v1, S25 v1
+#[test]
+fn nobody_can_open_it_before_it_has_its_name() {
+    let home = tempdir().unwrap();
+    let (dir, copy) = (&home.path().join("mydir"), &home.path().join("copy"));
+    say(dir, "put a 1");
+    fs::set_permissions(home.path(), Permissions::from_mode(0o755)).unwrap();
+    let is_over = AtomicBool::new(false);
+    let path = unfinished(copy);
+    std::thread::scope(|s| {
+        // It looks all the time.
+        let looks = s.spawn(|| {
+            let mut seen = BTreeSet::new();
+            while !is_over.load(Relaxed) {
+                seen.extend(fs::symlink_metadata(&path).map(|m| m.mode() & 0o777));
+            }
+            seen
+        });
+        let codes: Vec<_> = (0..100).map(|n| (backup(dir, copy), fs::rename(copy, home.path().join(n.to_string())).is_ok())).collect();
+        is_over.store(true, Relaxed);
+        assert!(codes.iter().all(|all| *all == (ok(1), true)), "{codes:?}");
+        assert_eq!(looks.join().unwrap(), BTreeSet::from([0o700]));
+    });
+    let modes: BTreeSet<u32> = (0..100).map(|n| fs::metadata(home.path().join(n.to_string())).unwrap().mode() & 0o777).collect();
+    assert_eq!(modes, BTreeSet::from([fs::metadata(dir).unwrap().mode() & 0o777]), "in the end it has the rights of the store");
 }
 
 // rule: S23 v1, N9 v4, S14 v1
