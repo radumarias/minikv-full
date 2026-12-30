@@ -5,7 +5,7 @@ use crate::repairing::ASIDE;
 use crate::store::{Disk, DATA, NEW, NOTE};
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{Error, ErrorKind, Result};
 use std::os::unix::fs::{FileExt, MetadataExt};
 use std::path::{Path, PathBuf};
@@ -25,7 +25,7 @@ const NODE_TEXT: &[u8] = b"This folder belongs to a node of the program minikv, 
 Change nothing in it by hand, and never start a node with a copy of it.\n";
 
 /// Holds up other programs that want this folder, until it is dropped.
-pub(crate) struct Lock(#[allow(dead_code)] File);
+pub(crate) struct Lock(File);
 
 fn missing(e: &Error) -> bool {
     e.kind() == ErrorKind::NotFound
@@ -43,7 +43,7 @@ pub(crate) fn is_there(path: &Path) -> Result<bool> {
 }
 
 /// The folder in which this one stands.
-fn above(path: &Path) -> &Path {
+pub(crate) fn above(path: &Path) -> &Path {
     path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."))
 }
 
@@ -101,12 +101,30 @@ pub(crate) fn lock(path: &Path) -> Result<Lock> {
     }
 }
 
+/// The same without waiting: nothing if somebody else is there.
+pub(crate) fn lock_now(path: &Path) -> Result<Option<Lock>> {
+    let folder = File::open(path)?;
+    match folder.try_lock() {
+        Ok(()) => Ok(Some(Lock(folder))),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(e)) => Err(e),
+    }
+}
+
+impl Lock {
+    /// Whether the folder that is held is the one with this name now.
+    pub(crate) fn is_still_at(&self, path: &Path) -> bool {
+        let id = |what: fs::Metadata| (what.dev(), what.ino());
+        matches!((self.0.metadata(), fs::symlink_metadata(path)), (Ok(held), Ok(there)) if id(held.clone()) == id(there.clone()))
+    }
+}
+
 impl Folder {
     pub(crate) fn new(path: &Path, writes: bool) -> Self {
         Folder { path: path.to_path_buf(), writes, of_node: false, open: RefCell::default() }
     }
 
-    // rule: N9 v3
+    // rule: N9 v4
     pub(crate) fn of_node(path: &Path, writes: bool) -> Self {
         Folder { of_node: true, ..Folder::new(path, writes) }
     }

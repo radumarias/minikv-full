@@ -4,6 +4,7 @@
 mod checksum;
 mod commands;
 mod connections;
+mod copying;
 mod folder;
 mod index;
 mod layout;
@@ -11,6 +12,7 @@ mod lines;
 mod network;
 mod reading;
 mod repairing;
+mod target;
 pub mod nodes;
 pub mod store;
 

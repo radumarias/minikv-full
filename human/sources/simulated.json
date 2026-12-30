@@ -78,5 +78,13 @@
   "where": "the answer to the third proposal for issue 8",
   "at": "2026-12-30T14:33Z",
   "about": "A damaged store that works again, S21 and S22, version 2 of S3, S11, S13 and S18, version 3 of S1 and N9, and version 4 of S15: the guesses, the clashes, the criteria and the yes."
+ },
+ {
+  "id": "backup-yes",
+  "who": "simulated",
+  "tool": "written answers",
+  "where": "the answer to the second proposal for issue 9",
+  "at": "2026-12-30T16:34Z",
+  "about": "A copy that is a store of its own, S23, S24 and S25, and version 4 of N9: the guesses, the clashes, the criteria and the yes."
  }
 ]
