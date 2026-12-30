@@ -68,7 +68,14 @@ impl Reference {
     }
 
     pub fn scan(&self) -> Answer {
-        let lines = self.sorted().into_iter().map(|(k, v)| [k, b"\t".to_vec(), v, b"\n".to_vec()].concat());
+        self.part(None, usize::MAX)
+    }
+
+    /// The first so many lines of a scan, or the first after this key.
+    // rule: S27 v1
+    pub fn part(&self, after: Option<&[u8]>, limit: usize) -> Answer {
+        let left = self.sorted().into_iter().filter(|(k, _)| after.is_none_or(|after| &k[..] > after));
+        let lines = left.take(limit).map(|(k, v)| [k, b"\t".to_vec(), v, b"\n".to_vec()].concat());
         (lines.collect::<Vec<_>>().concat(), 0)
     }
 

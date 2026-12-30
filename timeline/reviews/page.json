@@ -1,0 +1,16 @@
+{
+ "commit": "6a580d616504d9d14c2f90f499d195b6b32c93fa",
+ "risk": "low",
+ "why_risk": "Only what `scan` prints can be less now, and only for who asks for it. Opening, checking and writing are untouched. How `get`, `scan` and `count` are read from the command line moved to one place.",
+ "criticality": "medium",
+ "why_criticality": "Somebody who reads a store in parts relies on it that no key is missing, for example to copy the data somewhere else. The store itself can't be harmed by it.",
+ "findings": [
+  "Nothing in this change has to change.",
+  "1. For the person, not about this change: `quick` was red once for me, and green when I ran it again on the same commit. An older accepted test failed, `n13_a_node_that_was_asleep_says_nothing_old` in `0006-swap.rs`. It puts a node to sleep, asks the group, and wants the answer from another node. That one time the answer came from the node that it had put to sleep. A program that sleeps can't answer, so it must have answered in the moment before the sleep took hold, and that is allowed. I measured with another small program that this moment can last 3 thousandths of a second on a busy computer. I couldn't make the test fail again: 0 of 32 runs with this version, 0 of 35 with the one on `main`, and no such answer in 3,162 direct tries. So the cause is what I conclude, not what I have seen. Nothing in the code of the nodes differs from `main`. The test should wait until the node really sleeps. I didn't change it, because it is an accepted text of another change.",
+  "2. Looked at and found right, because no test can see it: what a part shows is made safe before it is printed, by the same step as for every `scan` (S1). Every byte of the file is checked before the first line comes, so damage outside of the part is told as well.",
+  "The hidden tests are the promised ones, and all 14 pass. `compare` is green on commit 6a580d61, and no older command costs more. With 100,000 keys and the finished program a part of 5,000 takes 0.08 seconds, 5 are allowed. Stores that three earlier versions made are read right.",
+  "Accepted texts that changed under the role `human`: S27 v1 (new), the page of the store (version 10), CONTRACTS.md (version 12), the page of this change with the answers and the yes, and its source. Under the role of the hidden tester only the line with the promise came in addition."
+ ],
+ "person_needed": true,
+ "why_person": "For finding 1: whether the older test gets corrected. The change itself needs nothing."
+}

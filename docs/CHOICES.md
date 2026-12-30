@@ -70,3 +70,5 @@ What a contract left open and an agent decided on its own, with the reason. A pe
 | `copying.rs`, `BEGUN` | The sentence for people says something else until the copy is whole | So a later `backup` can tell a folder that a backup had begun from one that lost its data |
 | `nodes/known.rs`, `backup` | It keeps the place of each value in memory once more | It takes them key by key from the table of a node that is stopped, so nothing else needs that room |
 | `commands.rs`, `count` | It takes all keys from the index and counts those that fit | The file was read and checked in full by then, and that takes far longer. The keys are sorted, so one could look only at those that fit, but nobody would notice |
+| `commands.rs`, `scan` | A part takes all keys from the index, and then only the values of its own keys | Reading and checking the file takes most of the time, and that can't be left out |
+| `lines.rs`, `limit` | A number that is too large for the computer counts as the largest one that it knows | There can't be more keys than that |

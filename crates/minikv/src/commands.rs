@@ -1,7 +1,7 @@
 //! The commands that a person types.
 
 use crate::folder::{is_there, lock, make, make_names_safe, Folder};
-use crate::lines::{parse, seconds, Line, Lines};
+use crate::lines::{limit, parse, seconds, Line, Lines};
 use crate::network::{hold, is_of_node, of_node, run as run_node, NODE};
 use crate::nodes::{Known, MAX_NODES};
 use crate::store::{check_key, check_value, check_write, Change, Error, Store, Write, DATA};
@@ -12,8 +12,8 @@ use std::io::{self, BufWriter, Read, Write as Output};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-const USAGE: &str = "type it like this: minikv <dir> put K V [ttl SECONDS] | swap K OLD NEW | del K | get K | scan | count [PREFIX] | compact | repair | backup FOLDER | load | batch | node ID ADDR,ADDR,...
-K has 1 to 1024 bytes, V, OLD and NEW have 0 to 1,000,000 bytes, SECONDS is a whole number from 1 to 1000000000, and `load` reads lines like `put K V`, `put K V ttl SECONDS`, `del K` and `compact`. `batch` reads the same but `compact`, and carries out all of them or none. `repair` brings a damaged store back to the last write before the damage. `backup` makes FOLDER, a copy of the store. `count` prints how many keys there are, or how many begin with PREFIX. `node` runs one node of a group: \
+const USAGE: &str = "type it like this: minikv <dir> put K V [ttl SECONDS] | swap K OLD NEW | del K | get K | scan [after KEY] [limit N] | count [PREFIX] | compact | repair | backup FOLDER | load | batch | node ID ADDR,ADDR,...
+K has 1 to 1024 bytes, V, OLD and NEW have 0 to 1,000,000 bytes, SECONDS is a whole number from 1 to 1000000000, N one from 1 on, and `load` reads lines like `put K V`, `put K V ttl SECONDS`, `del K` and `compact`. `batch` reads the same but `compact`, and carries out all of them or none. `repair` brings a damaged store back to the last write before the damage. `backup` makes FOLDER, a copy of the store. `count` prints how many keys there are, or how many begin with PREFIX. `node` runs one node of a group: \
 each ADDR is host:port, there are at most 7, and ID is the place of this node in the list, counted from 0";
 
 /// A batch with more lines or more bytes is refused, so that a mistake in a script can't fill the memory.
@@ -65,11 +65,19 @@ struct Swap {
     new: Vec<u8>,
 }
 
+/// Which lines of a `scan` somebody wants.
+#[derive(Debug)]
+struct Part {
+    /// Only keys behind this one.
+    after: Option<Vec<u8>>,
+    most: usize,
+}
+
 /// What changes nothing.
 #[derive(Debug)]
 enum Question {
     Get(Vec<u8>),
-    Scan,
+    Scan(Part),
     /// What the keys have to begin with.
     Count(Vec<u8>),
 }
@@ -106,8 +114,7 @@ fn command(words: &[&[u8]]) -> Option<Command> {
     Some(match words {
         [b"put" | b"del", ..] => Command::Write(simple_write(words)?),
         [b"swap", key, old, new] => Command::Swap(Swap { key: key.to_vec(), old: old.to_vec(), new: new.to_vec() }),
-        [b"get", key] => Command::Look(Question::Get(key.to_vec())),
-        [b"count", prefix] => Command::Look(Question::Count(prefix.to_vec())),
+        [b"get" | b"scan" | b"count", ..] => Command::Look(question(words)?),
         [b"backup", to] => Command::Backup(PathBuf::from(OsStr::from_bytes(to))),
         [b"node", id, list] => Command::Node(which_node(id, list)),
         [word] => return one_word(word),
@@ -117,14 +124,36 @@ fn command(words: &[&[u8]]) -> Option<Command> {
 
 fn one_word(word: &[u8]) -> Option<Command> {
     Some(match word {
-        b"scan" => Command::Look(Question::Scan),
-        b"count" => Command::Look(Question::Count(vec![])),
         b"compact" => Command::Compact,
         b"repair" => Command::Repair,
         b"load" => Command::Load,
         b"batch" => Command::Batch,
         _ => return None,
     })
+}
+
+fn question(words: &[&[u8]]) -> Option<Question> {
+    Some(match words {
+        [b"get", key] => Question::Get(key.to_vec()),
+        [b"scan", words @ ..] => Question::Scan(which_part(words)?),
+        [b"count"] => Question::Count(vec![]),
+        [b"count", prefix] => Question::Count(prefix.to_vec()),
+        _ => return None,
+    })
+}
+
+// rule: S27 v1
+fn which_part(words: &[&[u8]]) -> Option<Part> {
+    let (after, words) = match words {
+        [b"after", key, words @ ..] => (Some(key.to_vec()), words),
+        _ => (None, words),
+    };
+    let most = match words {
+        [] => usize::MAX,
+        [b"limit", digits] => limit(digits)?,
+        _ => return None,
+    };
+    Some(Part { after, most })
 }
 
 fn simple_write(words: &[&[u8]]) -> Option<Write> {
@@ -141,7 +170,7 @@ fn check_command(command: &Command) -> Result<(), Stop> {
     match command {
         Command::Write(what) => Ok(check_write(what)?),
         Command::Swap(Swap { key, old, new }) => Ok(check_key(key).and_then(|()| check_value(old)).and_then(|()| check_value(new))?),
-        Command::Look(Question::Get(key)) => Ok(check_key(key)?),
+        Command::Look(Question::Get(key) | Question::Scan(Part { after: Some(key), .. })) => Ok(check_key(key)?),
         Command::Backup(to) if to.as_os_str().is_empty() => Err(Stop::Typed(format!("the name of the folder for the copy is empty\n{USAGE}"))),
         Command::Node(Err(what)) => Err(Stop::Typed(format!("{what}\n{USAGE}"))),
         _ => Ok(()),
@@ -203,7 +232,7 @@ fn carry_out_command(dir: &Path, command: Command, input: impl Read, out: &mut i
 fn reply(dir: &Path, question: Question, out: &mut impl Output) -> Result<u8, Stop> {
     match question {
         Question::Get(key) => get(dir, &key, out),
-        Question::Scan => scan(dir, out),
+        Question::Scan(part) => scan(dir, &part, out),
         Question::Count(prefix) => count(dir, &prefix, out),
     }
 }
@@ -313,13 +342,16 @@ fn count(dir: &Path, prefix: &[u8], out: &mut impl Output) -> Result<u8, Stop> {
     Ok(0)
 }
 
-// rule: S4 v2
-fn scan(dir: &Path, out: &mut impl Output) -> Result<u8, Stop> {
+// rule: S4 v2, S27 v1
+fn scan(dir: &Path, part: &Part, out: &mut impl Output) -> Result<u8, Stop> {
     let Some(store) = look(dir)? else { return Ok(0) };
-    for key in store.keys() {
-        let value = store.get(&key)?.unwrap_or_default();
-        for part in [&key[..], b"\t", &value, b"\n"] {
-            out.write_all(part).map_err(Stop::Answer)?;
+    let keys = store.keys();
+    // They are sorted.
+    let first = part.after.as_ref().map_or(0, |after| keys.partition_point(|key| key <= after));
+    for key in keys[first..].iter().take(part.most) {
+        let value = store.get(key)?.unwrap_or_default();
+        for bytes in [&key[..], b"\t", &value, b"\n"] {
+            out.write_all(bytes).map_err(Stop::Answer)?;
         }
     }
     Ok(0)
