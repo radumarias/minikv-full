@@ -69,3 +69,4 @@ What a contract left open and an agent decided on its own, with the reason. A pe
 | `target.rs`, `is_ours` | A folder that somebody else left there isn't used | Its owner could open it again while the copy is made |
 | `copying.rs`, `BEGUN` | The sentence for people says something else until the copy is whole | So a later `backup` can tell a folder that a backup had begun from one that lost its data |
 | `nodes/known.rs`, `backup` | It keeps the place of each value in memory once more | It takes them key by key from the table of a node that is stopped, so nothing else needs that room |
+| `commands.rs`, `count` | It takes all keys from the index and counts those that fit | The file was read and checked in full by then, and that takes far longer. The keys are sorted, so one could look only at those that fit, but nobody would notice |

@@ -126,6 +126,7 @@ A record without an end looks as it did before there were ends. So the files cha
 | `damage.rs`, `fuzz/fuzz_targets/damage.rs` | every byte changed, every length, and several blows at once |
 | `repair.rs`, `crates/testkit/src/repairs.rs`, `dst repairs`, `fuzz/fuzz_targets/repair.rs` | damaged stores that are repaired, with trouble at every call. What is right comes from the file before the damage, which `first_version.rs` in the testkit reads apart from the program. It also makes files as the version before wrote them |
 | `backup.rs` | copies of all kinds of stores and of a node, trouble at every call, a kill, no room, who may read the copy, two at once, and others who write, tidy or take the name meanwhile |
+| `count.rs`, `like_reference.rs` | `count` with all kinds of keys, against `scan` with a byte changed at every place that matters, and while others put and delete ten keys at once |
 | `ends.rs`, `crates/minikv/tests/old` | keys that end, with a clock that the test moves and with the real one, and stores that the first version wrote, one of them killed |
 | `batch.rs` | a batch that is killed, fails or loses its power at every call, wrong lines, and others who look at the same time |
 | `tidy.rs` | the size of the files at every moment, trouble at every call of a write that tidies, no room, damage, and big stores of versions that didn't tidy |
