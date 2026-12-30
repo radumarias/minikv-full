@@ -1,16 +1,16 @@
 {
- "commit": "f3d89951852fd39442cd92fc416e7a92e2ac8f6e",
+ "commit": "17d2697757a6f5360dc68a31389210d84d499562",
  "risk": "medium",
  "why_risk": "A new command that puts a new file in the place of the user's data, and a new first record in every new file. Finding out the number of a write in files of earlier versions takes several ways. Who never says `repair` goes the old ways, but for the 43 bytes.",
  "criticality": "high",
  "why_criticality": "It decides which writes of the user go and which stay, and it is used when the data is damaged already.",
  "findings": [
-  "1. To change: `scripts/check.sh quick` is red on this commit. The lint stops at `crates/minikv/tests/repair.rs:402`, `from_mode(0)` has to be written `from_mode(0o0)`. The last line of `timeline/check-times.tsv` says red as well, after 4 seconds, though the note with the build says that `quick` was green. By the rules this counts as a failed attempt. With only that changed the lint is green here, and all tests of the workspace pass.",
+  "Nothing open. The lint is fixed, and nothing else of the program or its tests changed since the second build. `quick` is green on this commit, run here.",
   "The three findings of the first review are done. 1: a file that was put aside is opened for reading only, and a file that can't be read, a folder and a link that leads nowhere are left alone (tried as an ordinary user). 2: the second name comes last, and only two waits for the disk are left between it and the new file. That can't be ruled out as long as `repair` may need only as much room as the data has, and `docs/CHOICES.md` says so. 3: a file with the same bytes is made safe before it counts.",
   "No change needed, the person should know: in a file of an earlier version whose very first write is damaged, `repair` prints `ok 0` if it can count that there was exactly one write before the others. Section 4 of the contract says that another command must have written something before, and exit code 3 otherwise. The answer is always right, S21 says `ok 0` for the first write of all, and nothing is guessed.",
   "For the person's side: the contract still says under what is out of scope that `repair` doesn't tell how many writes it left out and prints only the number of the last one. S21 asks for the line on stderr that says which are lost. The program follows S21.",
   "Looked at and found right: the line on stderr says only what the pages prove. The new file is safe before it gets its name, and the second name before that. The number comes from the first record, from a page, or from counting back from one, and the checksums prove each of them. An older test in `ends.rs` compares the bytes still, but for the 43 new ones, as the person allowed.",
-  "All 29 hidden tests pass, and they are the promised ones. I ran all tests of the workspace, `compare`, and 30,000 other stories of repairs: green, but for the lint. No command costs more than 3 percent more.",
+  "All 29 hidden tests pass, and they are the promised ones. I ran `quick` on this commit, `compare` and 30,000 stories of repairs on the second build, and 150 seconds of fuzzing on the first: green. The author's own `deep` was green on the second build, whose program is the same.",
   "Accepted texts that changed under the role `human`: S21 v1 and S22 v1 (new), S1 v3, S3 v2, S11 v2, S13 v2, S15 v4, S18 v2, N9 v3, the pages of the store (version 7), of the nodes (version 4) and CONTRACTS.md (version 9), the page of this change with the answers and the yes, and its source. Under the role of the hidden tester I changed one test of S15 in `0002-ends.rs` and one in `0003-batch.rs`, as the person allowed, and the numbers of the rules in the comments of all seven files."
  ],
  "person_needed": true,
