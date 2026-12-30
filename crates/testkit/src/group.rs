@@ -111,6 +111,10 @@ struct Group {
     success: u64,
     /// Since when all nodes are there and reach each other.
     whole: Option<u64>,
+    /// All of them have met each other.
+    met: bool,
+    /// One question out of so many is a write.
+    writes: u64,
     told: GroupTold,
 }
 
@@ -144,6 +148,8 @@ pub fn group_story(seed: u64) -> Result<GroupTold, String> {
         trouble: 0,
         success: 0,
         whole: None,
+        met: false,
+        writes: [2, 2, 12][random.below(3) as usize],
         told: GroupTold::default(),
         random,
     };
@@ -208,6 +214,7 @@ impl Group {
             self.whole = None;
         } else if now >= *self.whole.get_or_insert(now) + 2000 {
             self.computers.iter_mut().for_each(|c| c.empty = false);
+            self.met = true;
         }
     }
 
@@ -330,11 +337,8 @@ impl Group {
         for _ in 0..lines {
             let key = self.random.below(KEYS.len() as u64) as usize;
             let number = self.questions.len();
-            let write = match self.random.below(8) {
-                0..4 => None,
-                4 => Some(None),
-                _ => Some(Some(format!("v{number}"))),
-            };
+            let is_write = self.random.one_in(self.writes);
+            let write = is_write.then(|| Some(format!("v{number}")).filter(|_| !self.random.one_in(5)));
             let after = self.clients[client].waits.last().copied();
             let question = Question { client, node, life, key, write, start: self.now, end: u64::MAX, answer: None, after };
             self.questions.push(question);
@@ -434,7 +438,8 @@ impl Group {
             return self.calm_down();
         }
         let n = self.random.below(self.count() as u64) as usize;
-        let quiet = self.count() > 1 && self.whole.is_some_and(|since| self.now >= since + 3000);
+        // One after the other, and only a node that the others know.
+        let may_lose = self.count() > 1 && self.met && self.computers.iter().all(|c| !c.empty);
         match self.random.below(9) {
             0 | 1 => self.kill(n),
             2 | 3 => {
@@ -444,7 +449,7 @@ impl Group {
             }
             4 => self.sleep(n),
             5 | 6 => self.cut_off(n),
-            _ if quiet => self.lose_folder(n),
+            7 if may_lose => self.lose_folder(n),
             _ => self.heal(),
         }
         // Now and then there is time for everything to get well again.
@@ -493,7 +498,7 @@ impl Group {
         self.cut.iter_mut().flatten().for_each(|cut| *cut = false);
     }
 
-    /// Only while all others are there and have everything, as the contract says.
+    /// The others needn't be there or have everything. Then the node has to wait for them.
     fn lose_folder(&mut self, n: usize) {
         self.told.lost_folders += 1;
         self.stop(n);
