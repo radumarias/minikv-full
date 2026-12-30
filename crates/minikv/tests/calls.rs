@@ -29,7 +29,7 @@ fn every_write_gets_the_next_number() {
     assert_eq!(store.write(&[del("nothing")]).unwrap(), 4);
 }
 
-// rule: S4 v1
+// rule: S4 v2
 #[test]
 fn the_last_write_of_a_key_counts() {
     let disk = SimDisk::default();
@@ -64,7 +64,7 @@ fn compact_keeps_everything_and_takes_little_room() {
     }
 }
 
-// rule: S7 v1
+// rule: S7 v2
 #[test]
 fn too_long_and_empty_change_nothing() {
     let disk = SimDisk::default();

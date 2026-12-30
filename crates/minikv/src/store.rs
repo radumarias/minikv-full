@@ -7,12 +7,15 @@
 use crate::layout::{add_record, Page, Place, PAGE, START};
 use crate::reading::{damaged, read, read_pages, value_at, Found};
 use std::collections::BTreeMap;
+use std::time::UNIX_EPOCH;
 use std::{fmt, io};
 
 /// The most bytes a key can have.
 pub const MAX_KEY: usize = 1024;
 /// The most bytes a value can have.
 pub const MAX_VALUE: usize = 1_000_000;
+/// The most seconds that a value can be given. The fewest is 1.
+pub const MAX_SECONDS: u64 = 1_000_000_000;
 
 pub(crate) const DATA: &str = "minikv.data";
 pub(crate) const NEW: &str = "minikv.new";
@@ -22,7 +25,7 @@ Copy or move the whole folder, and change nothing in it by hand.\n";
 /// About as many bytes are copied or written at once.
 const PIECE: usize = 1 << 20;
 
-/// One write.
+/// One write without a time.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Change {
     /// Store this value under this key, in place of an older one.
@@ -31,10 +34,19 @@ pub enum Change {
     Del(Vec<u8>),
 }
 
+/// One write, with a time or without.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Write {
+    /// A change without a time. What it puts stays for good.
+    Plain(Change),
+    /// Store this value under this key, in place of an older one, for that many seconds.
+    PutFor(Vec<u8>, Vec<u8>, u64),
+}
+
 /// Why a call was refused.
 #[derive(Debug)]
 pub enum Error {
-    /// A key or a value is too long, or a key is empty. Nothing changed.
+    /// A key or a value is too long, a key is empty, or the seconds are 0 or too many. Nothing changed.
     Limit(&'static str),
     /// A file isn't what was written.
     Damaged(String),
@@ -60,7 +72,7 @@ impl From<io::Error> for Error {
     }
 }
 
-/// One folder with files in it. The contract says what it promises when the power goes.
+/// One folder with files in it, and the clock. The contract says what it promises when the power goes.
 #[allow(clippy::len_without_is_empty)]
 pub trait Disk {
     /// How many bytes the file has, or nothing if there is no such file.
@@ -79,6 +91,10 @@ pub trait Disk {
     fn remove(&mut self, name: &str) -> io::Result<()>;
     /// The names of all files are safe from a loss of power.
     fn sync_folder(&mut self) -> io::Result<()>;
+    /// What the clock says: milliseconds since the start of 1970.
+    fn now(&self) -> u64 {
+        UNIX_EPOCH.elapsed().map_or(0, |since| since.as_millis() as u64)
+    }
 }
 
 /// The keys and values in one folder.
@@ -91,7 +107,7 @@ pub struct Store<D: Disk> {
     failed: bool,
 }
 
-// rule: S7 v1
+// rule: S7 v2
 pub(crate) fn check_key(key: &[u8]) -> Result<(), Error> {
     match key.len() {
         0 => Err(Error::Limit("a key has at least 1 byte")),
@@ -100,7 +116,7 @@ pub(crate) fn check_key(key: &[u8]) -> Result<(), Error> {
     }
 }
 
-// rule: S7 v1
+// rule: S7 v2
 pub(crate) fn check(change: &Change) -> Result<(), Error> {
     match change {
         Change::Put(_, value) if value.len() > MAX_VALUE => Err(Error::Limit("a value has at most 1,000,000 bytes")),
@@ -110,7 +126,7 @@ pub(crate) fn check(change: &Change) -> Result<(), Error> {
 
 impl<D: Disk> Store<D> {
     /// Reads and checks everything, and makes it safe, because what is shown has to stay. Changes no file.
-    // rule: S1 v1, S8 v1
+    // rule: S1 v2, S8 v1
     pub fn open(disk: D) -> Result<Self, Error> {
         let mut store = Store { disk, found: Found::nothing(), settled: false, failed: false };
         store.look()?;
@@ -133,23 +149,28 @@ impl<D: Disk> Store<D> {
     }
 
     /// The value of this key.
-    // rule: S4 v1
+    // rule: S4 v2
     pub fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, Error> {
         check_key(key)?;
         self.found.index.get(key).map(|place| value_at(&self.disk, *place)).transpose()
     }
 
     /// All keys, sorted by their bytes.
-    // rule: S4 v1
+    // rule: S4 v2
     pub fn keys(&self) -> Vec<Vec<u8>> {
         self.found.index.keys().cloned().collect()
     }
 
     /// Carries out the changes and returns the number of the last one, once all of them are safe.
-    // rule: S1 v1, S3 v1
+    // rule: S1 v2, S3 v1
     pub fn write(&mut self, changes: &[Change]) -> Result<u64, Error> {
         changes.iter().try_for_each(check)?;
         self.or_never_again(|store| store.add(changes))
+    }
+
+    /// The same as `write`, for writes that can have a time.
+    pub fn write_timed(&mut self, _writes: &[Write]) -> Result<u64, Error> {
+        Err(Error::Io(io::Error::other("this isn't built yet")))
     }
 
     /// Writes a new file with only what counts and puts it in the place of the old one.
@@ -189,7 +210,7 @@ impl<D: Disk> Store<D> {
         result
     }
 
-    // rule: S1 v1, S2 v1
+    // rule: S1 v2, S2 v1
     fn add(&mut self, changes: &[Change]) -> Result<u64, Error> {
         if changes.is_empty() {
             return Ok(self.number());
@@ -223,7 +244,7 @@ impl<D: Disk> Store<D> {
     }
 
     /// Writes the older or the damaged page anew. The other one stays as it is, in case this one is cut short.
-    // rule: S1 v1, S2 v1
+    // rule: S1 v2, S2 v1
     fn turn_page(&mut self, page: Page) -> Result<(), Error> {
         let pages = self.found.pages.expect("only a store with a file writes pages");
         let which = usize::from(matches!(pages, [Some(first), second] if second.is_none_or(|s| s.number < first.number)));
@@ -247,7 +268,7 @@ impl<D: Disk> Store<D> {
     /// Before the first write: makes sure that what this store builds on is on the disk. An earlier program may have been
     /// killed or have failed after it wrote something, and a sync that went well since then proves nothing. So
     /// whatever got no `ok` for sure is written again.
-    // rule: S1 v1, S2 v1, S12 v1
+    // rule: S1 v2, S2 v1, S12 v1
     fn settle(&mut self) -> Result<(), Error> {
         if self.settled {
             return Ok(());

@@ -120,7 +120,12 @@ struct Inside {
     fault: Option<(u64, Fault)>,
     /// A call that failed at least once.
     failed: bool,
+    /// Milliseconds since `START`.
+    clock: u64,
 }
+
+/// What the clock says at first, in milliseconds since 1970.
+const START: u64 = 1_800_000_000_000;
 
 /// Every clone is the same disk.
 #[derive(Clone, Default)]
@@ -158,6 +163,16 @@ impl SimDisk {
         inside.files = inside.files.iter().map(|f| f.after_power_loss(random)).collect();
         inside.names = names.clone();
         inside.safe_names = names;
+    }
+
+    /// The clock goes on. Nothing else moves it.
+    pub fn wait(&self, milliseconds: u64) {
+        self.0.borrow_mut().clock += milliseconds;
+    }
+
+    /// Somebody sets the clock, and it says that many milliseconds more than at first.
+    pub fn set_clock(&self, milliseconds: u64) {
+        self.0.borrow_mut().clock = milliseconds;
     }
 
     /// The bytes of a file as a program sees them now.
@@ -292,5 +307,9 @@ impl Disk for SimDisk {
         }
         inside.safe_names = inside.names.clone();
         Ok(())
+    }
+
+    fn now(&self) -> u64 {
+        START + self.0.borrow().clock
     }
 }

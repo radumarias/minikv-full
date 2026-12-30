@@ -4,8 +4,18 @@
 /// All keys and values, in no order, and the number of the last write.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Reference {
-    pairs: Vec<(Vec<u8>, Vec<u8>)>,
+    pairs: Vec<Pair>,
     pub number: u64,
+    /// The time, in milliseconds. It goes on only if somebody changes it.
+    pub now: u64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Pair {
+    key: Vec<u8>,
+    value: Vec<u8>,
+    /// The time at which it is gone. Nothing for one that stays.
+    end: Option<u64>,
 }
 
 /// What a command prints on stdout, and its exit code.
@@ -13,25 +23,34 @@ pub type Answer = (Vec<u8>, i32);
 
 impl Reference {
     pub fn put(&mut self, key: &[u8], value: &[u8]) -> u64 {
-        self.pairs.retain(|(k, _)| k != key);
-        self.pairs.push((key.to_vec(), value.to_vec()));
+        self.store(key, value, None)
+    }
+
+    pub fn put_for(&mut self, key: &[u8], value: &[u8], seconds: u64) -> u64 {
+        self.store(key, value, Some(self.now + 1000 * seconds))
+    }
+
+    fn store(&mut self, key: &[u8], value: &[u8], end: Option<u64>) -> u64 {
+        self.pairs.retain(|p| p.key != key);
+        self.pairs.push(Pair { key: key.to_vec(), value: value.to_vec(), end });
         self.number += 1;
         self.number
     }
 
     pub fn del(&mut self, key: &[u8]) -> u64 {
-        self.pairs.retain(|(k, _)| k != key);
+        self.pairs.retain(|p| p.key != key);
         self.number += 1;
         self.number
     }
 
     pub fn value(&self, key: &[u8]) -> Option<Vec<u8>> {
-        self.pairs.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
+        self.sorted().into_iter().find(|(k, _)| k == key).map(|(_, v)| v)
     }
 
-    /// Sorted by the bytes of the keys.
+    /// What is there now, sorted by the bytes of the keys.
     pub fn sorted(&self) -> Vec<(Vec<u8>, Vec<u8>)> {
-        let mut all = self.pairs.clone();
+        let there = self.pairs.iter().filter(|p| p.end.is_none_or(|end| self.now < end));
+        let mut all: Vec<_> = there.map(|p| (p.key.clone(), p.value.clone())).collect();
         all.sort();
         all
     }
@@ -70,9 +89,24 @@ impl Reference {
         let (what, key, value) = (words.next()?, words.next(), words.next());
         let key = key.filter(|k| (1..=1024).contains(&k.len()))?;
         match (what, value) {
-            (b"put", Some(value)) if value.len() <= 1_000_000 => Some(self.put(key, value)),
+            (b"put", Some(value)) => match time_behind(value) {
+                Some((value, seconds)) if value.len() <= 1_000_000 => Some(self.put_for(key, value, seconds?)),
+                None if value.len() <= 1_000_000 => Some(self.put(key, value)),
+                _ => None,
+            },
             (b"del", None) => Some(self.del(key)),
             _ => None,
         }
     }
+}
+
+/// What stands before ` ttl ` and digits at the end of a text, and the seconds, if there can be so many. Nothing if the
+/// text doesn't end like that.
+fn time_behind(text: &[u8]) -> Option<(&[u8], Option<u64>)> {
+    let digits = text.iter().rev().take_while(|b| b.is_ascii_digit()).count();
+    let (before, digits) = text.split_at(text.len() - digits);
+    let value = before.strip_suffix(b" ttl ").filter(|_| !digits.is_empty())?;
+    // As long as it may still be right, one digit after the other.
+    let seconds = digits.iter().try_fold(0, |all, d| Some(all * 10 + u64::from(d - b'0')).filter(|all| *all <= 1_000_000_000));
+    Some((value, seconds.filter(|all| *all > 0)))
 }

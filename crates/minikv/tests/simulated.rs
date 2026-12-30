@@ -76,13 +76,13 @@ fn at_every_call(fault: Fault, power: bool) {
     }
 }
 
-// rule: S1 v1, S2 v1
+// rule: S1 v2, S2 v1
 #[test]
 fn killed_at_every_point() {
     at_every_call(Fault::Killed, false);
 }
 
-// rule: S1 v1, S2 v1
+// rule: S1 v2, S2 v1
 #[test]
 fn without_power_at_every_point() {
     at_every_call(Fault::Killed, true);
@@ -110,7 +110,7 @@ fn an_error_at_every_point() {
     }
 }
 
-// rule: S1 v1, S9 v1
+// rule: S1 v2, S9 v1
 #[test]
 fn another_program_is_killed_while_a_load_waits() {
     for seed in 0..40 {
@@ -131,7 +131,7 @@ fn another_program_is_killed_while_a_load_waits() {
     }
 }
 
-// rule: S1 v1, S2 v1, S3 v1, S12 v1
+// rule: S1 v2, S2 v1, S3 v1, S12 v1
 #[test]
 fn stories_of_many_blows() {
     let stories = 2000;

@@ -55,7 +55,7 @@ fn unsafe_name(path: &Path, e: Error) -> Error {
 
 /// Makes the name of a folder safe, and the names of all above it, whoever made them. Otherwise a loss of power could
 /// take the whole folder away.
-// rule: S1 v1
+// rule: S1 v2
 pub(crate) fn make_names_safe(path: &Path) -> Result<()> {
     fs::canonicalize(path)?.ancestors().skip(1).try_for_each(|above| match sync_names(above) {
         Err(e) if e.kind() == ErrorKind::PermissionDenied && is_foreign(above) => Ok(()),
@@ -64,7 +64,7 @@ pub(crate) fn make_names_safe(path: &Path) -> Result<()> {
 }
 
 /// Makes the folder, and those above it that are missing. The name of each is safe before the next one is made.
-// rule: S1 v1
+// rule: S1 v2
 pub(crate) fn make(path: &Path) -> Result<()> {
     if is_there(path)? {
         return make_names_safe(path);
@@ -145,7 +145,7 @@ impl Disk for Folder {
         self.with(name, |file| file.set_len(len))
     }
 
-    // rule: S1 v1
+    // rule: S1 v2
     fn sync(&mut self, name: &str) -> Result<()> {
         self.with(name, File::sync_all)
     }
@@ -165,7 +165,7 @@ impl Disk for Folder {
         fs::remove_file(self.path.join(name)).map_err(|e| self.about(name, e))
     }
 
-    // rule: S1 v1
+    // rule: S1 v2
     fn sync_folder(&mut self) -> Result<()> {
         sync_names(&self.path)
     }

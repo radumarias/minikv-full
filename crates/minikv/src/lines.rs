@@ -15,7 +15,7 @@ pub(crate) enum Line {
 }
 
 /// What a line says, or why it is wrong.
-// rule: S5 v1
+// rule: S5 v2
 pub(crate) fn parse(line: &[u8]) -> std::result::Result<Line, &'static str> {
     if line == b"compact" {
         return Ok(Line::Compact);
@@ -52,7 +52,7 @@ impl<R: Read> Lines<R> {
 
     /// All whole lines that came with the next piece of input, at least one. Nothing at the end.
     /// A line that is too long to be right is handed out before its end has come.
-    // rule: S5 v1
+    // rule: S5 v2
     pub(crate) fn next(&mut self) -> Result<Option<Vec<Vec<u8>>>> {
         while !self.ended && self.rest.len() <= LONGEST {
             let before = self.rest.len();
@@ -103,7 +103,7 @@ mod tests {
         }
     }
 
-    // rule: S5 v1
+    // rule: S5 v2
     #[test]
     fn lines_come_as_soon_as_they_are_whole() {
         let mut lines = Lines::new(Pieces(vec![b"a\nb\nc", b"d", b"\n", b"\n\ne"]));
@@ -115,7 +115,7 @@ mod tests {
         assert_eq!(next(), None);
     }
 
-    // rule: S5 v1
+    // rule: S5 v2
     #[test]
     fn a_line_without_an_end_is_not_read_forever() {
         let mut lines = Lines::new(std::io::repeat(b'x'));

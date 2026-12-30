@@ -1,0 +1,1 @@
+This folder belongs to the program minikv, which keeps keys and values in the file minikv.data. Copy or move the whole folder, and change nothing in it by hand.

@@ -5,7 +5,7 @@ use program::*;
 use std::io::{BufRead, BufReader, Write};
 use tempfile::tempdir;
 
-// rule: S3 v1, S4 v1, S13 v1
+// rule: S3 v1, S4 v2, S13 v1
 #[test]
 fn the_example_of_the_user() {
     let home = tempdir().unwrap();
@@ -23,7 +23,7 @@ fn the_example_of_the_user() {
     assert_eq!(names, ["minikv.data", "minikv.txt"]);
 }
 
-// rule: S4 v1
+// rule: S4 v2
 #[test]
 fn any_bytes_come_back_as_they_went_in() {
     let dir = tempdir().unwrap();
@@ -34,7 +34,7 @@ fn any_bytes_come_back_as_they_went_in() {
     assert_eq!(raw(dir.path(), &[b"scan"]), ([b"--\t\n", key, b"\t", value, b"\n"].concat(), 0));
 }
 
-// rule: S5 v1
+// rule: S5 v2
 #[test]
 fn load_stops_at_the_first_wrong_line() {
     let home = tempdir().unwrap();
@@ -55,7 +55,7 @@ fn load_stops_at_the_first_wrong_line() {
     }
 }
 
-// rule: S5 v1
+// rule: S5 v2
 #[test]
 fn the_edges_of_a_line() {
     let home = tempdir().unwrap();
@@ -69,7 +69,7 @@ fn the_edges_of_a_line() {
     assert_eq!(raw(dir, &[b"get", &[b'k'; 1024]]).0.len(), 1_000_001);
 }
 
-// rule: S5 v1, S9 v1
+// rule: S5 v2, S9 v1
 #[test]
 fn load_answers_before_it_waits_and_lets_others_in() {
     let dir = tempdir().unwrap();
@@ -115,7 +115,7 @@ fn compact_after_many_changes() {
     assert!(room <= limit, "{room} bytes, and {limit} are allowed");
 }
 
-// rule: S7 v1, S13 v1
+// rule: S7 v2, S13 v1
 #[test]
 fn typed_wrong_changes_nothing() {
     let home = tempdir().unwrap();

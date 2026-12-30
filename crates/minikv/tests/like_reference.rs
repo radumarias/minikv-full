@@ -1,7 +1,7 @@
 //! The program and the store against the slow and simple version of them.
 
 mod program;
-use minikv::store::{Change, Store};
+use minikv::store::{Change, Store, Write};
 use program::*;
 use proptest::prelude::*;
 use reference::Reference;
@@ -22,6 +22,8 @@ fn value() -> impl Strategy<Value = Vec<u8>> {
 fn line() -> impl Strategy<Value = Vec<u8>> {
     prop_oneof![
         60 => (key(), value()).prop_map(|(k, v)| [b"put ".to_vec(), k, b" ".to_vec(), v].concat()),
+        // So long that none ends while the test runs.
+        15 => (key(), value(), prop::sample::select(vec!["1000", "01000000000", "0", "1000000001", "5s"])).prop_map(|(k, v, s)| [b"put ".to_vec(), k, b" ".to_vec(), v, b" ttl ".to_vec(), s.into()].concat()),
         20 => key().prop_map(|k| [b"del ".to_vec(), k].concat()),
         3 => Just(b"compact".to_vec()),
         1 => prop::collection::vec(prop::sample::select(b"put del \r\t".to_vec()), 0..12),
@@ -31,6 +33,8 @@ fn line() -> impl Strategy<Value = Vec<u8>> {
 #[derive(Clone, Debug)]
 enum Step {
     Write(Vec<(Vec<u8>, Option<Vec<u8>>)>),
+    PutFor(Vec<u8>, Vec<u8>, u64),
+    Wait(u64),
     Compact,
     Reopen,
     Refresh,
@@ -39,6 +43,8 @@ enum Step {
 fn step() -> impl Strategy<Value = Step> {
     prop_oneof![
         6 => prop::collection::vec((key(), prop::option::weighted(0.7, value())), 1..5).prop_map(Step::Write),
+        3 => (key(), value(), 1u64..5).prop_map(|(k, v, s)| Step::PutFor(k, v, s)),
+        2 => (0u64..3000).prop_map(Step::Wait),
         1 => Just(Step::Compact),
         1 => Just(Step::Reopen),
         1 => Just(Step::Refresh),
@@ -48,7 +54,7 @@ fn step() -> impl Strategy<Value = Step> {
 proptest! {
     #![proptest_config(ProptestConfig { cases: 60, failure_persistence: None, ..ProptestConfig::default() })]
 
-    // rule: S3 v1, S4 v1, S5 v1, S6 v1, S13 v1
+    // rule: S3 v1, S4 v2, S5 v2, S6 v1, S13 v1
     #[test]
     fn loads_gets_and_scans(texts in prop::collection::vec((prop::collection::vec(line(), 0..30), any::<bool>()), 1..4), looked_up in key()) {
         let dir = tempfile::tempdir().unwrap();
@@ -68,7 +74,7 @@ proptest! {
 proptest! {
     #![proptest_config(ProptestConfig { cases: 400, failure_persistence: None, ..ProptestConfig::default() })]
 
-    // rule: S3 v1, S4 v1, S6 v1
+    // rule: S3 v1, S4 v2, S6 v1, S14 v1
     #[test]
     fn calls(steps in prop::collection::vec(step(), 1..25)) {
         let disk = SimDisk::default();
@@ -82,6 +88,15 @@ proptest! {
                     }
                     let changes: Vec<Change> = writes.into_iter().map(|(k, v)| match v { Some(v) => Change::Put(k, v), None => Change::Del(k) }).collect();
                     prop_assert_eq!(store.write(&changes).unwrap(), reference.number);
+                }
+                Step::PutFor(k, v, seconds) => {
+                    let number = reference.put_for(&k, &v, seconds);
+                    prop_assert_eq!(store.write_timed(&[Write::PutFor(k, v, seconds)]).unwrap(), number);
+                }
+                Step::Wait(time) => {
+                    disk.wait(time);
+                    reference.now += time;
+                    store.refresh().unwrap();
                 }
                 Step::Compact => {
                     prop_assert_eq!(store.compact().unwrap(), reference.number);

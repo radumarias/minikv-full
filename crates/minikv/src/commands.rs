@@ -58,7 +58,7 @@ enum Command {
     Load,
 }
 
-// rule: S7 v1, S13 v1
+// rule: S7 v2, S13 v1
 fn understand(args: &[Vec<u8>]) -> Result<(PathBuf, Command), Stop> {
     let words: Vec<&[u8]> = args.iter().map(Vec::as_slice).collect();
     let what = match &words[..] {
@@ -84,7 +84,7 @@ fn command(words: &[&[u8]]) -> Option<Command> {
     })
 }
 
-// rule: S7 v1
+// rule: S7 v2
 fn check_command(command: &Command) -> Result<(), Stop> {
     match command {
         Command::Write(change) => Ok(check(change)?),
@@ -109,7 +109,7 @@ pub(crate) fn run(args: &[Vec<u8>], input: impl Read, out: impl Write) -> Result
 }
 
 /// The store as it is now, or nothing if there is no such folder. Nobody has to wait for what comes after this.
-// rule: S1 v1, S8 v1, S9 v1
+// rule: S1 v2, S8 v1, S9 v1
 fn look(dir: &Path) -> Result<Option<Store<Folder>>, Stop> {
     if !is_there(dir).map_err(trouble)? {
         return Ok(None);
@@ -122,7 +122,7 @@ fn look(dir: &Path) -> Result<Option<Store<Folder>>, Stop> {
     Ok(Some(Store::open(Folder::new(dir, false))?))
 }
 
-// rule: S4 v1
+// rule: S4 v2
 fn get(dir: &Path, key: &[u8], out: &mut impl Write) -> Result<u8, Stop> {
     let Some(store) = look(dir)? else { return Ok(1) };
     let Some(value) = store.get(key)? else { return Ok(1) };
@@ -130,7 +130,7 @@ fn get(dir: &Path, key: &[u8], out: &mut impl Write) -> Result<u8, Stop> {
     Ok(0)
 }
 
-// rule: S4 v1
+// rule: S4 v2
 fn scan(dir: &Path, out: &mut impl Write) -> Result<u8, Stop> {
     let Some(store) = look(dir)? else { return Ok(0) };
     for key in store.keys() {
@@ -142,7 +142,7 @@ fn scan(dir: &Path, out: &mut impl Write) -> Result<u8, Stop> {
     Ok(0)
 }
 
-// rule: S1 v1, S9 v1
+// rule: S1 v2, S9 v1
 fn write(dir: &Path, out: &mut impl Write, step: impl FnOnce(&mut Store<Folder>) -> Result<u64, Error>) -> Result<u8, Stop> {
     make(dir).map_err(trouble)?;
     let number = {
@@ -154,7 +154,7 @@ fn write(dir: &Path, out: &mut impl Write, step: impl FnOnce(&mut Store<Folder>)
 }
 
 /// Carries out the lines as they come. It holds the folder only while it writes, never while it waits or prints.
-// rule: S5 v1, S9 v1
+// rule: S5 v2, S9 v1
 fn load(dir: &Path, input: impl Read, out: &mut impl Write) -> Result<u8, Stop> {
     make(dir).map_err(trouble)?;
     let mut store = {
@@ -195,7 +195,7 @@ fn up_to_the_first_wrong(texts: &[Vec<u8>]) -> (Vec<Line>, Option<&'static str>)
 }
 
 /// Writes that stand together become safe together, so that many lines don't take many times as long as one.
-// rule: S5 v1, S9 v1, S10 v1
+// rule: S5 v2, S9 v1, S10 v1
 fn carry_out(dir: &Path, store: &mut Store<Folder>, lines: Vec<Line>, numbers: &mut Vec<u64>) -> Result<(), Stop> {
     if lines.is_empty() {
         return Ok(());

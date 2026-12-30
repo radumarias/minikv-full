@@ -1,6 +1,6 @@
 //! Whatever happens to the bytes on the disk, the answer is right or there is none.
 
-use minikv::store::{Change, Error, Store};
+use minikv::store::{Change, Error, Store, Write};
 use proptest::prelude::*;
 use testkit::{Fault, SimDisk};
 
@@ -16,7 +16,8 @@ fn shown(disk: &SimDisk) -> Result<Shown, Error> {
     Ok((store.number(), pairs))
 }
 
-/// A store after some writes, one that was just made small, and one whose last write was killed at its last call.
+/// A store after some writes, one that was just made small, one whose last write was killed at its last call, and one
+/// with keys that end, of which one has ended.
 fn stores() -> Vec<SimDisk> {
     let write = |disk: &SimDisk| {
         let mut store = Store::open(disk.clone()).unwrap();
@@ -38,7 +39,11 @@ fn stores() -> Vec<SimDisk> {
     killed.fail_at(killed.calls() + calls - 1, Fault::Killed);
     store.write(&[put("a", "2"), put("b", "3")]).unwrap_err();
     killed.repair();
-    vec![plain, small, killed]
+    let timed = SimDisk::default();
+    let put_for = |key: &str, seconds| Write::PutFor(key.into(), b"5".to_vec(), seconds);
+    write(&timed).write_timed(&[put_for("a", 1000), put_for("milk", 1), put_for("b", 2000)]).unwrap();
+    timed.wait(1000);
+    vec![plain, small, killed, timed]
 }
 
 /// The store says the same as before, or that it is damaged, and then it touches nothing.
@@ -140,7 +145,7 @@ proptest! {
 
     // rule: S11 v1
     #[test]
-    fn several_blows_at_once(which in 0usize..3, blows in prop::collection::vec((any::<prop::sample::Index>(), any::<prop::sample::Index>(), 1usize..5000, 0u8..5), 1..4)) {
+    fn several_blows_at_once(which in 0usize..4, blows in prop::collection::vec((any::<prop::sample::Index>(), any::<prop::sample::Index>(), 1usize..5000, 0u8..5), 1..4)) {
         let disk = &stores()[which];
         let right = shown(disk).unwrap();
         let mut bytes = disk.bytes("minikv.data").unwrap();

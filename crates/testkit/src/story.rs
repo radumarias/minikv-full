@@ -2,7 +2,7 @@
 //! store has to be what the contract says.
 
 use crate::{Fault, Random, SimDisk};
-use minikv::store::{Change, Error, Store};
+use minikv::store::{Change, Disk, Error, Store, Write};
 use std::collections::BTreeMap;
 
 /// What happened in a story.
@@ -17,8 +17,8 @@ pub struct Told {
 struct Story {
     disk: SimDisk,
     random: Random,
-    /// Every write that may be there, in order.
-    history: Vec<Change>,
+    /// Every write that may be there, in order, and what the clock said at that moment.
+    history: Vec<(Write, u64)>,
     /// As many of them got their `ok`, so they have to be there.
     safe: usize,
     /// As many were seen in the store. They have to stay too, unless the disk has an error: a write that never got its
@@ -30,20 +30,21 @@ struct Story {
     wrong: Option<String>,
 }
 
-/// What the first writes leave behind.
-fn after(writes: &[Change]) -> BTreeMap<Vec<u8>, Vec<u8>> {
+/// What the first writes leave behind, and what is still there of it now.
+fn after(writes: &[(Write, u64)], now: u64) -> BTreeMap<Vec<u8>, Vec<u8>> {
     let mut all = BTreeMap::new();
-    for change in writes {
-        match change {
-            Change::Put(k, v) => all.insert(k.clone(), v.clone()),
-            Change::Del(k) => all.remove(k),
+    for (write, at) in writes {
+        match write {
+            Write::Plain(Change::Put(k, v)) => all.insert(k.clone(), (v.clone(), u64::MAX)),
+            Write::PutFor(k, v, seconds) => all.insert(k.clone(), (v.clone(), at + seconds * 1000)),
+            Write::Plain(Change::Del(k)) => all.remove(k),
         };
     }
-    all
+    all.into_iter().filter(|(_, (_, end))| *end > now).map(|(k, (v, _))| (k, v)).collect()
 }
 
 /// Tells the story of this seed. The error says what was wrong with the store.
-// rule: S1 v1, S2 v1, S3 v1, S6 v1, S12 v1
+// rule: S1 v2, S2 v1, S3 v1, S6 v1, S12 v1, S14 v1
 pub fn story(seed: u64) -> Result<Told, String> {
     let mut story = Story {
         disk: SimDisk::default(),
@@ -78,6 +79,7 @@ impl Story {
     fn work(&mut self) -> Result<(), Error> {
         let mut store = Store::open(self.disk.clone())?;
         for _ in 0..1 + self.random.below(4) {
+            self.disk.wait(self.random.below(1500));
             match self.random.below(6) {
                 0 => {
                     store.compact()?;
@@ -90,27 +92,32 @@ impl Story {
     }
 
     fn write(&mut self, store: &mut Store<SimDisk>) -> Result<(), Error> {
-        let changes: Vec<Change> = (0..1 + self.random.below(3)).map(|_| self.change()).collect();
+        let writes: Vec<Write> = (0..1 + self.random.below(3)).map(|_| self.one()).collect();
+        let now = self.disk.now();
         self.history.truncate(store.number() as usize);
-        self.history.extend(changes.iter().cloned());
-        let number = store.write(&changes)?;
+        self.history.extend(writes.iter().map(|w| (w.clone(), now)));
+        let number = store.write_timed(&writes)?;
         if number as usize != self.history.len() {
             self.wrong = Some(format!("answered {number} to write number {}", self.history.len()));
         }
-        self.told.writes += changes.len() as u64;
+        self.told.writes += writes.len() as u64;
         self.safe = number as usize;
         self.shown = self.safe;
         self.doubt = false;
         Ok(())
     }
 
-    fn change(&mut self) -> Change {
+    fn one(&mut self) -> Write {
         let key = vec![b'a' + self.random.below(4) as u8];
         if self.random.one_in(4) {
-            return Change::Del(key);
+            return Write::Plain(Change::Del(key));
         }
         let len = [0, 3, 40, 700][self.random.below(4) as usize];
-        Change::Put(key, self.random.bytes(len))
+        let value = self.random.bytes(len);
+        if self.random.one_in(2) {
+            return Write::PutFor(key, value, 1 + self.random.below(6));
+        }
+        Write::Plain(Change::Put(key, value))
     }
 
     /// The disk works again, perhaps after the power was gone.
@@ -131,6 +138,7 @@ impl Story {
             return Ok(());
         }
         self.disk.lose_power(&mut self.random);
+        self.disk.wait(self.random.below(3000));
         self.told.power_losses += 1;
         self.look()
     }
@@ -149,7 +157,7 @@ impl Story {
         }
         let found: Result<BTreeMap<_, _>, Error> =
             store.keys().into_iter().map(|k| store.get(&k).map(|v| (k, v.unwrap_or_default()))).collect();
-        if found.map_err(|e| e.to_string())? != after(&self.history[..number]) {
+        if found.map_err(|e| e.to_string())? != after(&self.history[..number], self.disk.now()) {
             return Err(format!("isn't what the first {number} writes left"));
         }
         self.shown = number;
