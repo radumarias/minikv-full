@@ -56,7 +56,7 @@ fn retry(number: u64) -> Out {
 }
 
 /// What a line says, or why it is wrong. A `get` is written like a `del`.
-// rule: N4 v2, N13 v1
+// rule: N4 v3, N13 v2
 fn understand(line: &[u8]) -> Result<Said<'_>, &'static str> {
     if let Some(key) = line.strip_prefix(b"get ") {
         return parse(&[b"del ", key].concat()).map(|_| Said::Get(key));
@@ -74,7 +74,7 @@ fn understand(line: &[u8]) -> Result<Said<'_>, &'static str> {
 }
 
 /// What stands behind `swap `.
-// rule: N13 v1
+// rule: N13 v2
 fn understand_swap(words: &[u8]) -> Result<Said<'_>, &'static str> {
     let mut words = words.splitn(3, |b| *b == b' ');
     let (Some(key), Some(old), Some(new)) = (words.next(), words.next(), words.next()) else {
@@ -87,7 +87,7 @@ fn understand_swap(words: &[u8]) -> Result<Said<'_>, &'static str> {
 }
 
 impl<D: Disk> Node<D> {
-    // rule: N3 v1, N4 v2
+    // rule: N3 v2, N4 v3
     pub(super) fn take_line(&mut self, number: u64, line: &[u8]) -> Result<(), Error> {
         let said = match understand(line) {
             Ok(said) => said,
@@ -124,7 +124,7 @@ impl<D: Disk> Node<D> {
     /// Whether this is the value of the key behind all writes in the log, also those of which nobody knows yet whether they count. A
     /// write that comes next counts only if all of them do, so this is right whenever it matters. The disk is read only if the length is
     /// right. So a short line never costs a long value, and no client holds up the others with many of them.
-    // rule: N13 v1, N8 v1
+    // rule: N13 v2, N8 v1
     fn is_value(&mut self, key: &[u8], value: &[u8]) -> Result<bool, Error> {
         while self.table.next_ahead() <= self.journal.last() {
             let bytes = self.journal.get(self.table.next_ahead())?;
@@ -136,7 +136,7 @@ impl<D: Disk> Node<D> {
         }
     }
 
-    // rule: N3 v1
+    // rule: N3 v2
     pub(super) fn give_up_waiting(&mut self) {
         let Waiting { writers, lookers, found, .. } = &mut self.waiting;
         while let Some(writer) = writers.pop_front_if(|w| w.until <= self.now) {
@@ -163,7 +163,7 @@ impl Waiting {
     }
 
     /// The write that was just carried out gets its answer, if somebody here waits for it.
-    // rule: N1 v1, N3 v1
+    // rule: N1 v2, N3 v2
     pub(super) fn written(&mut self, table: &Table, output: &mut Vec<Out>) {
         if let Some(writer) = self.writers.pop_front_if(|w| w.place == table.done) {
             output.push(Out::Answer(writer.number, format!("ok {}", table.number).into_bytes()));
@@ -194,7 +194,7 @@ impl Waiting {
         Ok(())
     }
 
-    // rule: N3 v1
+    // rule: N3 v2
     pub(super) fn all_ask_again(&mut self, output: &mut Vec<Out>) {
         output.extend(self.writers.drain(..).map(|w| retry(w.number)));
         output.extend(self.lookers.drain(..).map(|l| retry(l.number)));

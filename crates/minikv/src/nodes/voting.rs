@@ -51,7 +51,7 @@ impl<D: Disk> Node<D> {
     }
 
     /// Votes for one node in each term, and only for one that has at least what this node promised to have.
-    // rule: N1 v1, N7 v1
+    // rule: N1 v2, N7 v1
     pub(super) fn vote(&mut self, from: usize, trial: bool, asked: u64, end: End) {
         if !trial {
             self.see_term(asked);
@@ -108,7 +108,7 @@ impl<D: Disk> Node<D> {
     }
 
     /// Whoever waits for an answer has to ask again.
-    // rule: N3 v1
+    // rule: N3 v2
     pub(super) fn follow(&mut self) {
         if self.role == Role::Leads {
             self.stand_later(LEAST, MOST);

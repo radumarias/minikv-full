@@ -94,7 +94,7 @@ fn refused(what: String) -> Error {
 }
 
 /// Whether the folder belongs to a node.
-// rule: N9 v1
+// rule: N9 v2
 pub(crate) fn is_of_node(dir: &Path) -> bool {
     dir.join(NODE).symlink_metadata().is_ok()
 }
@@ -105,7 +105,7 @@ const LOOKING: Duration = Duration::from_secs(30);
 
 /// Holds the files of a node as long as it runs, or as long as somebody reads them. The file with the sentence for people is
 /// never replaced, so it can say who is there.
-// rule: N9 v1, N10 v1
+// rule: N9 v2, N10 v1
 pub(crate) fn hold(dir: &Path, alone: bool) -> io::Result<File> {
     let note = File::open(dir.join(NOTE))?;
     let start = Instant::now();
@@ -133,7 +133,7 @@ fn who_holds(note: &File, alone: bool) -> (Duration, &'static str) {
 }
 
 /// Runs the node with this ID until somebody stops the program or there is trouble.
-// rule: N1 v1, N11 v1, N12 v1
+// rule: N1 v2, N11 v1, N12 v1
 pub(crate) fn run(dir: &Path, id: usize, list: Vec<String>) -> Result<(), Error> {
     let listen = || TcpListener::bind(&list[id]).map_err(|e| refused(format!("can't listen on {}: {e}", list[id])));
     // If that isn't possible, nothing is made. But nobody should connect and wait while a node reads its files.
@@ -162,7 +162,7 @@ pub(crate) fn run(dir: &Path, id: usize, list: Vec<String>) -> Result<(), Error>
 }
 
 /// Takes the folder for this node, or finds out that it belongs to somebody else.
-// rule: N9 v1, N10 v1
+// rule: N9 v2, N10 v1
 fn own(dir: &Path, id: usize, list: &[String]) -> Result<(Node<Folder>, File), Error> {
     make(dir)?;
     let _lock = lock(dir)?;
@@ -181,7 +181,7 @@ fn own(dir: &Path, id: usize, list: &[String]) -> Result<(Node<Folder>, File), E
 }
 
 /// The thread with the node.
-// rule: N4 v2, N8 v1
+// rule: N4 v3, N8 v1
 fn serve(node: &mut Node<Folder>, shared: &Shared, incoming: &Receiver<Event>, others: &HashMap<usize, SyncSender<Vec<u8>>>) -> Result<(), Error> {
     let mut waiting: HashMap<u64, Answers> = HashMap::new();
     let mut lines = 0;

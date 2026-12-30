@@ -89,7 +89,7 @@ impl Table {
     }
 
     /// Looks at the next write that isn't carried out yet.
-    // rule: N13 v1
+    // rule: N13 v2
     pub(crate) fn look_ahead(&mut self, bytes: &[u8]) -> Result<(), Error> {
         let place = self.next_ahead();
         match read(bytes)? {
@@ -108,7 +108,7 @@ impl Table {
     }
 
     /// Where the value of this key stands after all writes that were looked at.
-    // rule: N13 v1
+    // rule: N13 v2
     pub(crate) fn place_ahead(&self, key: &[u8]) -> Option<Place> {
         self.ahead.get(key).map_or_else(|| self.places.get(key).copied(), |(_, put)| *put)
     }
@@ -119,7 +119,7 @@ impl Table {
     }
 
     /// All keys, sorted by their bytes.
-    // rule: N9 v1
+    // rule: N9 v2
     pub(crate) fn keys(&self) -> Vec<&Vec<u8>> {
         let mut keys: Vec<_> = self.places.keys().collect();
         keys.sort();

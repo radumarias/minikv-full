@@ -319,7 +319,7 @@ impl<D: Disk> Journal<D> {
     }
 
     /// Makes everything safe that others will rely on, all of it or nothing.
-    // rule: N1 v1, N7 v1, N11 v1
+    // rule: N1 v2, N7 v1, N11 v1
     pub(crate) fn save(&mut self, may_wait: bool) -> Result<(), Error> {
         if self.saved.is_none() {
             self.changes.push(put(b"l".to_vec(), self.list.clone()));

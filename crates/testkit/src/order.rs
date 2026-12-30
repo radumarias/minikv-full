@@ -25,6 +25,8 @@ pub enum What {
     Swapped(String, String),
     /// Somebody wanted to swap this value, and it wasn't there.
     WasNot(String),
+    /// The time of this value was over.
+    Ended(String),
 }
 
 impl What {
@@ -35,6 +37,7 @@ impl What {
             What::Saw(v) => (v == value).then(|| value.clone()),
             What::Swapped(old, new) => (value.as_ref() == Some(old)).then(|| Some(new.clone())),
             What::WasNot(old) => (value.as_ref() != Some(old)).then(|| value.clone()),
+            What::Ended(old) => (value.as_ref() == Some(old)).then_some(None),
         }
     }
 
@@ -53,12 +56,12 @@ pub fn fits_one_order(all: &[Asked]) -> bool {
 
 /// The same, or nothing if there are too many to try.
 pub fn look_for_an_order(all: &[Asked]) -> Option<bool> {
-    let search = Search { all, spare: spare(all) };
+    let search = Search { all, spare: spare(all), idle: idle(all) };
     let mut tried = HashSet::new();
     let mut open = vec![(vec![false; all.len()], None::<String>)];
     while let Some((mut done, value)) = open.pop() {
         search.look_around(&mut done, &value);
-        if (0..all.len()).all(|n| done[n] || search.spare[n]) {
+        if (0..all.len()).all(|n| done[n] || search.spare[n] || search.idle[n]) {
             return Some(true);
         }
         if tried.len() > MOST {
@@ -76,20 +79,29 @@ fn spare(all: &[Asked]) -> Vec<bool> {
     let needs = |a: &Asked| match &a.what {
         What::Saw(value) => Some(value.clone()),
         What::Swapped(old, _) | What::WasNot(old) => Some(Some(old.clone())),
-        What::Wrote(_) => None,
+        What::Wrote(_) | What::Ended(_) => None,
     };
     let needed: HashSet<Option<String>> = all.iter().filter_map(needs).collect();
     let is_seen = |a: &Asked| match &a.what {
         What::Wrote(value) => needed.contains(value),
         What::Swapped(_, new) => needed.contains(&Some(new.clone())),
+        // Its place matters also for the writes that come after it.
+        What::Ended(_) => true,
         What::Saw(_) | What::WasNot(_) => false,
     };
     all.iter().map(|a| a.maybe && !is_seen(a)).collect()
 }
 
+/// Those that may still happen when everybody has got an answer, and nobody waits for them. Nobody has to decide that they don't.
+fn idle(all: &[Asked]) -> Vec<bool> {
+    let is_awaited = |n: usize| all.iter().any(|a| a.after == Some(n));
+    (0..all.len()).map(|n| all[n].maybe && all[n].end == u64::MAX && !is_awaited(n)).collect()
+}
+
 struct Search<'a> {
     all: &'a [Asked],
     spare: Vec<bool>,
+    idle: Vec<bool>,
 }
 
 /// What was done already, and the value that it left.
@@ -112,7 +124,7 @@ impl Search<'_> {
         }
         let (maybe, sure): (Vec<usize>, Vec<usize>) = ready.into_iter().partition(|n| self.all[*n].maybe);
         for next in maybe.into_iter().chain(sure) {
-            if self.all[next].maybe {
+            if self.all[next].maybe && !self.idle[next] {
                 open.push((with(next, done), value.clone()));
             }
             open.extend(self.carry_out(next, done, value));
@@ -225,6 +237,23 @@ mod tests {
         assert!(fits(&[lost(1, u64::MAX), line, was_not(5, 6, "free"), lost(2, u64::MAX)]));
         let of_other = Asked { maybe: true, ..swap(2, 3, "other", "a") };
         assert!(!fits(&[of_other, asked(4, 5, saw("a"))]), "it can't have worked");
+    }
+
+    #[test]
+    fn values_that_end() {
+        let ended = |start| Asked { maybe: true, ..asked(start, u64::MAX, What::Ended("1".into())) };
+        let none = |start, end| asked(start, end, What::Saw(None));
+        let all = |more: &[Asked]| fits_one_order(&[&[asked(0, 1, wrote("1")), ended(5)], more].concat());
+        assert!(all(&[asked(6, 7, saw("1")), none(8, 9)]));
+        assert!(all(&[none(2, 6)]));
+        assert!(!all(&[none(2, 4)]), "too early");
+        assert!(!all(&[none(6, 7), asked(8, 9, saw("1"))]), "it came back");
+        assert!(!all(&[asked(2, 3, wrote("2")), none(6, 7)]), "another value stays");
+        assert!(!all(&[asked(2, 3, wrote("0")), asked(4, 5, wrote("1")), none(6, 7), asked(8, 9, saw("0"))]), "an older one comes back");
+        let swap = asked(6, 9, What::Swapped("1".into(), "2".into()));
+        assert!(all(&[swap.clone(), asked(10, 11, saw("2"))]));
+        assert!(!all(&[none(4, 5), swap]), "it had ended");
+        assert!(all(&[asked(6, 7, What::WasNot("1".into())), none(8, 9)]));
     }
 
     #[test]

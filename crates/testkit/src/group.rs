@@ -16,6 +16,9 @@ pub struct GroupTold {
     /// Swaps that worked, and those that heard `no`.
     pub won: u64,
     pub late: u64,
+    /// Writes with a time that got their `ok`, and answers that show that one had ended.
+    pub timed: u64,
+    pub ended: u64,
     pub kills: u64,
     pub errors: u64,
     pub power_losses: u64,
@@ -30,6 +33,8 @@ impl GroupTold {
         self.retries += other.retries;
         self.won += other.won;
         self.late += other.late;
+        self.timed += other.timed;
+        self.ended += other.ended;
         self.kills += other.kills;
         self.errors += other.errors;
         self.power_losses += other.power_losses;
@@ -49,6 +54,8 @@ const END: u64 = FEWER + 11_000;
 const PATIENCE: u64 = 10_000;
 /// A line gets its answer in that time.
 const LINE: u64 = 5_000;
+/// The clocks of two computers differ by that much at most.
+const SKEW: u64 = 2_000;
 
 struct Computer {
     disk: SimDisk,
@@ -59,8 +66,10 @@ struct Computer {
     asleep: u64,
     /// Since when it has run without a pause.
     awake: u64,
-    /// How much its clock differs.
+    /// How much the time differs that it hands to `work`.
     clock: u64,
+    /// How much the clock is ahead that says when keys end.
+    ahead: u64,
     /// It never comes back.
     over: bool,
     /// Its folder was lost, and since then there was no time for it to get everything back.
@@ -95,6 +104,8 @@ enum Line {
     Get,
     Del,
     Put(String),
+    /// For so many seconds.
+    PutFor(String, u64),
     Swap(String, String),
 }
 
@@ -135,7 +146,7 @@ struct Group {
 }
 
 /// Tells the story of this seed. The error says what was wrong with the group.
-// rule: N1 v1, N2 v1, N3 v1, N5 v2, N6 v1, N7 v1, N11 v1, N13 v1
+// rule: N1 v2, N2 v1, N3 v2, N5 v2, N6 v1, N7 v1, N11 v1, N13 v2, N14 v1
 pub fn group_story(seed: u64) -> Result<GroupTold, String> {
     let mut random = Random::new(seed);
     let count = [3, 3, 3, 5, 5, 1, 2, 4, 6, 7][random.below(10) as usize];
@@ -146,6 +157,7 @@ pub fn group_story(seed: u64) -> Result<GroupTold, String> {
         asleep: 0,
         awake: 0,
         clock: random.below(1_000_000),
+        ahead: random.below(SKEW + 1),
         over: false,
         empty: false,
     };
@@ -257,6 +269,7 @@ impl Group {
         let (seed, count, now) = (self.random.number(), self.count(), self.now);
         let computer = &mut self.computers[n];
         computer.disk.repair();
+        computer.disk.set_clock(now + computer.ahead);
         computer.node = Some(Node::open(computer.disk.clone(), n, count, seed).map_err(|e| format!("node {n} doesn't start: {e}"))?);
         computer.life += 1;
         computer.awake = now;
@@ -277,6 +290,7 @@ impl Group {
             return Ok(());
         }
         let Some(node) = &mut computer.node else { return Ok(()) };
+        computer.disk.set_clock(now + computer.ahead);
         match node.work(now + computer.clock) {
             Ok(all) => all.into_iter().try_for_each(|out| match out {
                 Out::Send(to, bytes) => {
@@ -374,6 +388,7 @@ impl Group {
         match self.random.below(10) {
             0 | 1 => Line::Del,
             2..6 => Line::Swap(self.known[key].clone(), format!("v{number}")),
+            6 | 7 => Line::PutFor(format!("v{number}"), 1 + self.random.below(6)),
             _ => Line::Put(format!("v{number}")),
         }
     }
@@ -386,6 +401,7 @@ impl Group {
             Line::Get => format!("get {key}"),
             Line::Del => format!("del {key}"),
             Line::Put(value) => format!("put {key} {value}"),
+            Line::PutFor(value, seconds) => format!("put {key} {value} ttl {seconds}"),
             Line::Swap(old, new) => format!("swap {key} {old} {new}"),
         };
         let computer = &mut self.computers[to];
@@ -421,6 +437,10 @@ impl Group {
             Line::Swap(..) if text == "no" => self.told.late += 1,
             Line::Swap(_, new) if is_ok => {
                 self.told.won += 1;
+                self.known[question.key].clone_from(new);
+            }
+            Line::PutFor(new, _) if is_ok => {
+                self.told.timed += 1;
                 self.known[question.key].clone_from(new);
             }
             Line::Put(new) if is_ok => self.known[question.key].clone_from(new),
@@ -485,6 +505,10 @@ impl Group {
         let n = self.random.below(self.count() as u64) as usize;
         // One after the other, and only a node that the others know.
         let may_lose = self.count() > 1 && self.met && self.computers.iter().all(|c| !c.empty);
+        // Somebody sets a clock, forward or back.
+        if self.random.one_in(4) {
+            self.computers[n].ahead = self.random.below(SKEW + 1);
+        }
         match self.random.below(9) {
             0 | 1 => self.kill(n),
             2 | 3 => {
@@ -571,18 +595,20 @@ impl Group {
 
     // --- the answers
 
-    fn check_order(&self) -> Result<(), String> {
+    fn check_order(&mut self) -> Result<(), String> {
         self.check_numbers()?;
+        self.check_ends()?;
         for (key, name) in KEYS.iter().enumerate() {
             let of: Vec<usize> = (0..self.questions.len()).filter(|q| self.questions[*q].key == key).collect();
             let place = |q: usize| of.iter().position(|o| *o == q);
-            let asked: Vec<Asked> = of
+            let mut asked: Vec<Asked> = of
                 .iter()
                 .map(|q| {
                     let question = &self.questions[*q];
                     Asked { start: question.start, end: question.end, what: question.seen(), maybe: question.is_open(), after: question.after.and_then(place) }
                 })
                 .collect();
+            asked.extend(of.iter().filter_map(|q| self.questions[*q].may_end()));
             let what = match look_for_an_order(&asked) {
                 Some(true) => continue,
                 Some(false) => "fit no order",
@@ -591,6 +617,25 @@ impl Group {
             let all: Vec<String> = of.iter().map(|q| self.questions[*q].to_string()).collect();
             return Err(format!("the answers about {name} {what}:\n{}", all.join("\n")));
         }
+        Ok(())
+    }
+
+    /// Nobody who asks when the time of a value is over by all clocks sees it.
+    fn check_ends(&mut self) -> Result<(), String> {
+        let ends: BTreeMap<&str, u64> = self.questions.iter().filter_map(|q| Some((q.line.timed()?.0, q.ends_at_last()?))).collect();
+        for question in &self.questions {
+            let shown = match (&question.line, question.answer.as_deref().unwrap_or_default()) {
+                (Line::Get, answer) => answer.strip_prefix("value "),
+                (Line::Swap(old, _), answer) => answer.starts_with("ok ").then_some(old.as_str()),
+                _ => None,
+            };
+            let end = shown.and_then(|value| ends.get(value)).copied().unwrap_or(u64::MAX);
+            if question.start > end {
+                return Err(format!("the time was over at {end} ms: {question}"));
+            }
+        }
+        let is_over = |q: &&Question| matches!((&q.line, q.answer.as_deref()), (Line::Swap(old, _), Some("no")) if ends.get(old.as_str()).is_some_and(|end| q.start > *end));
+        self.told.ended += self.questions.iter().filter(is_over).count() as u64;
         Ok(())
     }
 
@@ -608,7 +653,27 @@ impl Group {
     }
 }
 
+impl Line {
+    /// The value and the seconds.
+    fn timed(&self) -> Option<(&str, u64)> {
+        if let Line::PutFor(value, seconds) = self { Some((value, *seconds)) } else { None }
+    }
+}
+
 impl Question {
+    /// When everybody's clock says that the time of this `put` is over. Nothing if nobody knows when it began at the latest.
+    fn ends_at_last(&self) -> Option<u64> {
+        let (_, seconds) = self.line.timed()?;
+        (self.end != u64::MAX).then(|| self.end + 1000 * seconds + SKEW)
+    }
+
+    /// The end of the value of this `put`, which can come from the moment on when the first clock says so.
+    fn may_end(&self) -> Option<Asked> {
+        let (value, seconds) = self.line.timed()?;
+        let start = (self.start + 1000 * seconds).saturating_sub(SKEW);
+        Some(Asked { start, end: u64::MAX, what: What::Ended(value.into()), maybe: true, after: None })
+    }
+
     fn is_open(&self) -> bool {
         self.answer.as_ref().is_none_or(|a| a == "retry")
     }
@@ -618,7 +683,7 @@ impl Question {
         match &self.line {
             Line::Get => What::Saw(answer.strip_prefix("value ").map(String::from)),
             Line::Del => What::Wrote(None),
-            Line::Put(value) => What::Wrote(Some(value.clone())),
+            Line::Put(value) | Line::PutFor(value, _) => What::Wrote(Some(value.clone())),
             Line::Swap(old, _) if answer == "no" => What::WasNot(old.clone()),
             Line::Swap(old, new) => What::Swapped(old.clone(), new.clone()),
         }

@@ -131,13 +131,13 @@ enum Line {
 }
 
 /// How long a line can be that begins like this.
-// rule: N4 v2, N13 v1
+// rule: N4 v3, N13 v2
 fn longest(line: &[u8]) -> usize {
     if line.starts_with(b"swap ") { LONGEST_SWAP } else { LONGEST }
 }
 
 /// The next line, or nothing if there is no whole one any more. What is too long to be right isn't kept.
-// rule: N4 v2, N8 v1
+// rule: N4 v3, N8 v1
 fn next_line(input: &mut impl BufRead, mut on_bytes: impl FnMut()) -> io::Result<Option<Line>> {
     let mut line = vec![];
     let mut too_long = false;
@@ -289,7 +289,7 @@ impl Doors {
         }
     }
 
-    // rule: N4 v2, N8 v1
+    // rule: N4 v3, N8 v1
     fn listen_to_client(&self, first: Option<Line>, client: &Arc<Client>, input: &mut impl BufRead) -> io::Result<()> {
         let (to, answers) = channel();
         let writer = {
@@ -326,7 +326,7 @@ impl Doors {
 }
 
 /// Writes the answers in the order of the lines, until the last one.
-// rule: N4 v2
+// rule: N4 v3
 fn write_answers(client: &Client, answers: &Receiver<Answer>) -> io::Result<()> {
     let mut out = BufWriter::with_capacity(1 << 16, &client.stream);
     let (mut next, mut last) = (0, u64::MAX);
@@ -372,7 +372,7 @@ mod tests {
         assert!(state(0, start).quiet_since(later + QUIET) < state(0, later).quiet_since(later + QUIET), "one is quiet for longer");
     }
 
-    // rule: N4 v2, N8 v1
+    // rule: N4 v3, N8 v1
     #[test]
     fn lines_that_are_too_long_are_not_kept() {
         let long = vec![b'x'; LONGEST];

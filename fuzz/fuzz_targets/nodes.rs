@@ -10,11 +10,14 @@ use testkit::SimDisk;
 #[derive(Arbitrary, Debug)]
 enum Step {
     Put(u8, Vec<u8>),
+    PutFor(u8, Vec<u8>, u8),
     Swap(u8, Option<Vec<u8>>, Vec<u8>),
     Del(u8),
     Get(u8),
     Line(Vec<u8>),
     Message(u8, Vec<u8>),
+    /// The clock goes on.
+    Wait(u16),
     Restart,
 }
 
@@ -34,7 +37,7 @@ fn ask(node: &mut Node<SimDisk>, now: &mut u64, line: &[u8]) -> Vec<u8> {
     }
 }
 
-// rule: N3 v1, N4 v2, N8 v1, N13 v1
+// rule: N3 v2, N4 v3, N8 v1, N13 v2, N14 v1
 fuzz_target!(|steps: Vec<Step>| {
     let disk = SimDisk::default();
     let start = || Node::open(disk.clone(), 0, 1, 1).unwrap();
@@ -51,19 +54,21 @@ fuzz_target!(|steps: Vec<Step>| {
         match step {
             Step::Put(k, value) if !value.contains(&b'\n') => {
                 let line = [b"put ", key(k).as_bytes(), b" ", &value].concat();
-                let before = reference.clone();
                 let answer = ask(&mut node, &line);
                 let (_, code) = reference.load(&[&line[..], b"\n"].concat());
-                let with_time = reference.sorted();
-                reference.now = u64::MAX;
-                let is_timed = reference.sorted() != with_time;
-                reference.now = 0;
-                if code != 0 || is_timed {
-                    reference = before;
-                    assert!(answer.starts_with(b"error "));
-                } else {
-                    assert!(answer.starts_with(b"ok "));
+                assert!(answer.starts_with(if code == 0 { b"ok " } else { b"error " }));
+            }
+            Step::PutFor(k, value, seconds) if !value.contains(&b'\n') => {
+                let line = [b"put ", key(k).as_bytes(), b" ", &value, format!(" ttl {seconds}").as_bytes()].concat();
+                let answer = ask(&mut node, &line);
+                assert!(answer.starts_with(if seconds > 0 { b"ok " } else { b"error " }));
+                if seconds > 0 {
+                    reference.put_for(key(k).as_bytes(), &value, u64::from(seconds));
                 }
+            }
+            Step::Wait(time) => {
+                disk.wait(u64::from(time));
+                reference.now += u64::from(time);
             }
             Step::Swap(k, old, new) if !new.contains(&b'\n') => {
                 let key = key(k).into_bytes();

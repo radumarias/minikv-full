@@ -119,7 +119,7 @@ impl<D: Disk> Node<D> {
     }
 
     /// Makes the files if this node is new, so that everybody sees that the folder belongs to a node.
-    // rule: N9 v1
+    // rule: N9 v2
     pub(crate) fn settle(&mut self) -> Result<(), Error> {
         self.journal.save(false)
     }
@@ -135,7 +135,7 @@ impl<D: Disk> Node<D> {
     }
 
     /// Does everything that has to be done now, and returns what has to go out once all that it promises is safe.
-    // rule: N1 v1, N11 v1
+    // rule: N1 v2, N11 v1
     pub fn work(&mut self, now: u64) -> Result<Vec<Out>, Error> {
         self.now = now;
         if self.started.is_none() {
@@ -201,7 +201,7 @@ impl<D: Disk> Node<D> {
 
     /// Saves what the others are told next. As long as a node that comes back may still find that the others have another history,
     /// it leaves its files alone if it can.
-    // rule: N1 v1, N7 v1, N9 v1
+    // rule: N1 v2, N7 v1, N9 v2
     fn save(&mut self) -> Result<(), Error> {
         if self.role == Role::Leads && self.count() == 1 {
             // What is safe here is decided, too.

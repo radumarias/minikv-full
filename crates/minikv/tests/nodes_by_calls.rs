@@ -38,13 +38,15 @@ impl Alone {
 }
 
 fn line() -> impl Strategy<Value = Vec<u8>> {
-    let word = prop_oneof![Just("a".to_string()), Just("b".into()), Just("".into()), Just("ttl 5".into()), "[a-c ]{0,4}"];
+    let word = prop_oneof![Just("a".to_string()), Just("b".into()), Just("".into()), Just("ttl 5".into()), Just("b ttl 2".into()), "[a-c ]{0,4}"];
     let what = prop_oneof![4 => Just("put"), 2 => Just("get"), 2 => Just("del"), 1 => Just("compact"), 1 => Just("")];
     let few = prop::sample::select(vec!["a", "b", ""]);
+    let few_keys = few.clone();
     prop_oneof![
         // So few values that many a swap works.
         6 => (few.clone(), few, word.clone()).prop_map(|(k, old, new)| format!("swap {k} {old} {new}").into_bytes()),
         1 => (word.clone(), word.clone()).prop_map(|(k, rest)| format!("swap {k} {rest}").into_bytes()),
+        5 => (few_keys, word.clone(), prop::sample::select(vec!["1", "2", "0", "03", "1000000000", "1000000001", "2s"])).prop_map(|(k, v, s)| format!("put {k} {v} ttl {s}").into_bytes()),
         8 => (what, word.clone(), word).prop_map(|(w, k, v)| if w == "put" { format!("{w} {k} {v}") } else { format!("{w} {k}") }.into_bytes()),
         1 => proptest::collection::vec(any::<u8>().prop_filter("a line has no line break", |b| *b != b'\n'), 0..12),
     ]
@@ -58,18 +60,14 @@ fn right_answer_to_swap(reference: &mut Reference, rest: &[u8]) -> Option<Vec<u8
     (!key.is_empty()).then(does)
 }
 
-/// What the slow and simple version says to a line: for a `get` like a `del`, and nothing with a time.
+/// What the slow and simple version says to a line: for a `get` like a `del`.
 fn right_answer(reference: &mut Reference, line: &[u8]) -> Option<Vec<u8>> {
     if let Some(rest) = line.strip_prefix(b"swap ") {
         return right_answer_to_swap(reference, rest);
     }
     let key = line.strip_prefix(b"get ");
     let as_load = [key.map_or(line.to_vec(), |k| [b"del ", k].concat()), b"\n".to_vec()].concat();
-    let mut after = reference.clone();
-    let (_, code) = after.load(&as_load);
-    let with_time = after.sorted();
-    after.now = u64::MAX;
-    if code != 0 || line == b"compact" || after.sorted() != with_time {
+    if line == b"compact" || reference.clone().load(&as_load).1 != 0 {
         return None;
     }
     if let Some(key) = key {
@@ -82,15 +80,21 @@ fn right_answer(reference: &mut Reference, line: &[u8]) -> Option<Vec<u8>> {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(200))]
 
-    // rule: N4 v2, N3 v1, N13 v1
+    // rule: N4 v3, N3 v2, N13 v2, N14 v1
     #[test]
-    fn a_node_alone_answers_like_the_reference(lines in proptest::collection::vec(line(), 1..30)) {
+    fn a_node_alone_answers_like_the_reference(lines in proptest::collection::vec(line(), 1..40), waits in proptest::collection::vec(0..2500u64, 8)) {
         let disk = SimDisk::default();
         let mut reference = Reference::default();
         let mut last = 0;
-        // In two lives, and in each all at once.
-        for lines in lines.chunks(15) {
-            let answers = Alone::new(&disk).ask(&lines.iter().map(Vec::as_slice).collect::<Vec<_>>());
+        let mut node = Alone::new(&disk);
+        // Some at once, then some time goes by, and each second time it is another life.
+        for (n, (lines, wait)) in lines.chunks(5).zip(waits).enumerate() {
+            if n % 2 == 1 {
+                node = Alone::new(&disk);
+            }
+            disk.wait(wait);
+            reference.now += wait;
+            let answers = node.ask(&lines.iter().map(Vec::as_slice).collect::<Vec<_>>());
             for (line, answer) in lines.iter().zip(answers) {
                 let text = String::from_utf8_lossy(line);
                 match right_answer(&mut reference, line) {
@@ -129,7 +133,11 @@ fn talk(nodes: &mut [Node<SimDisk>], now: &mut u64, time: u64, said: &mut Vec<Ve
 
 /// Three nodes that have worked for a while, and the one that answers.
 fn three() -> (Vec<Node<SimDisk>>, u64, usize) {
-    let mut nodes: Vec<_> = (0..3).map(|n| Node::open(SimDisk::default(), n, 3, n as u64).unwrap()).collect();
+    three_on(&[(); 3].map(|()| SimDisk::default()))
+}
+
+fn three_on(disks: &[SimDisk]) -> (Vec<Node<SimDisk>>, u64, usize) {
+    let mut nodes: Vec<_> = (0..3).map(|n| Node::open(disks[n].clone(), n, 3, n as u64).unwrap()).collect();
     let mut now = 0;
     talk(&mut nodes, &mut now, 5000, &mut vec![]);
     (0..3).for_each(|n| nodes[n].line(1, b"put a old"));
@@ -139,7 +147,7 @@ fn three() -> (Vec<Node<SimDisk>>, u64, usize) {
 }
 
 /// The one that answers is cut off, and the others choose another one. For a while both believe that it is them.
-// rule: N2 v1, N3 v1, N5 v2
+// rule: N2 v1, N3 v2, N5 v2
 #[test]
 fn an_old_leader_tells_nothing_old() {
     let (mut nodes, mut now, old) = three();
@@ -168,7 +176,7 @@ fn an_old_leader_tells_nothing_old() {
 }
 
 /// The same with swaps. Neither `ok` nor `no` may come from one that only believes that it leads.
-// rule: N13 v1, N2 v1, N3 v1
+// rule: N13 v2, N2 v1, N3 v2
 #[test]
 fn an_old_leader_swaps_nothing() {
     let (mut nodes, mut now, old) = three();
@@ -223,7 +231,7 @@ fn who_answers(nodes: &mut [Node<SimDisk>], now: &mut u64, who: &[usize], line: 
 
 /// A swap got to the others, and then the one that led is gone. Nobody knows yet that it counts, but the next one that leads must not
 /// let another swap win from the same value.
-// rule: N13 v1, N1 v1, N2 v1
+// rule: N13 v2, N1 v2, N2 v1
 #[test]
 fn a_swap_that_nobody_knows_to_count() {
     for heard_by in [1, 2] {
@@ -248,7 +256,7 @@ fn a_swap_that_nobody_knows_to_count() {
 }
 
 /// A node leads, and has writes in its log that don't count in the end. Later it leads again, and must not go by them.
-// rule: N13 v1, N2 v1
+// rule: N13 v2, N2 v1
 #[test]
 fn who_leads_again_forgets_what_did_not_count() {
     let (mut nodes, mut now, first) = three();
@@ -273,8 +281,91 @@ fn who_leads_again_forgets_what_did_not_count() {
     assert!(who_answers(&mut nodes, &mut now, &pair, b"swap a old new").1.starts_with(b"ok "));
 }
 
+/// The clock of the one that answers is ahead, and it says `none`. After that nobody may show the value again, though all other
+/// clocks say that there is time left.
+// rule: N14 v1, N2 v1
+#[test]
+fn what_ended_for_one_ended_for_all() {
+    for asks_by_swap in [false, true] {
+        let disks = [(); 3].map(|()| SimDisk::default());
+        let set_all = |to: u64| disks.iter().for_each(|disk| disk.set_clock(to));
+        let (mut nodes, mut now, old) = three_on(&disks);
+        let others: Vec<usize> = (0..3).filter(|n| *n != old).collect();
+        set_all(100_000);
+        assert!(ask_these(&mut nodes, &mut now, &[0, 1, 2], b"put k before").starts_with(b"ok "));
+        assert!(ask_these(&mut nodes, &mut now, &[0, 1, 2], b"put k v ttl 10").starts_with(b"ok "));
+        disks[old].set_clock(109_999);
+        assert_eq!(who_answers(&mut nodes, &mut now, &[0, 1, 2], b"get k"), (old, b"value v".to_vec()));
+        disks[old].set_clock(110_000);
+        let (line, right): (&[u8], &[u8]) = if asks_by_swap { (b"swap k v w", b"no") } else { (b"get k", b"none") };
+        assert_eq!(who_answers(&mut nodes, &mut now, &[0, 1, 2], line), (old, right.to_vec()));
+        // Its own clock is set back.
+        set_all(100_000);
+        assert_eq!(who_answers(&mut nodes, &mut now, &[0, 1, 2], b"get k"), (old, b"none".to_vec()));
+        // It is cut off, and others answer.
+        assert_eq!(ask_these(&mut nodes, &mut now, &others, b"get k"), b"none");
+        assert_eq!(ask_these(&mut nodes, &mut now, &others, b"swap k v w"), b"no");
+        assert_eq!(ask_these(&mut nodes, &mut now, &others, b"swap k before w"), b"no");
+        // All of them start again.
+        drop(nodes);
+        let (mut nodes, mut now, _) = three_on(&disks);
+        assert_eq!(ask_these(&mut nodes, &mut now, &[0, 1, 2], b"get k"), b"none");
+        assert!(ask_these(&mut nodes, &mut now, &[0, 1, 2], b"put k v ttl 10").starts_with(b"ok "));
+        assert_eq!(ask_these(&mut nodes, &mut now, &others, b"get k"), b"value v", "a new write begins anew");
+    }
+}
+
+/// One that is cut off, and whose clock is ahead, can't say alone that something has ended.
+// rule: N14 v1, N3 v2
+#[test]
+fn nobody_ends_a_key_alone() {
+    let disks = [(); 3].map(|()| SimDisk::default());
+    let (mut nodes, mut now, old) = three_on(&disks);
+    let others: Vec<usize> = (0..3).filter(|n| *n != old).collect();
+    assert!(ask_these(&mut nodes, &mut now, &[0, 1, 2], b"put k v ttl 10").starts_with(b"ok "));
+    disks[old].wait(11_000);
+    for step in 0..1000 {
+        now += 5;
+        nodes[old].line(2 * step, b"get k");
+        nodes[old].line(2 * step + 1, b"swap k v w");
+        for out in nodes[old].work(now).unwrap() {
+            assert!(!matches!(&out, Out::Answer(_, text) if text != b"retry"), "{out:?} without the others");
+        }
+    }
+    assert_eq!(ask_these(&mut nodes, &mut now, &others, b"get k"), b"value v");
+    assert!(ask_these(&mut nodes, &mut now, &others, b"swap k v w").starts_with(b"ok "));
+    // What the first one wrote down meanwhile doesn't count, and nothing of the time is left.
+    disks.iter().for_each(|disk| disk.wait(20_000));
+    talk(&mut nodes, &mut now, 3000, &mut vec![]);
+    assert_eq!(ask_these(&mut nodes, &mut now, &[0, 1, 2], b"get k"), b"value w");
+}
+
+/// Lines in one go, with a time that begins when each is taken. None of them is safe yet when the next one looks.
+// rule: N14 v1, N13 v2, N4 v3
+#[test]
+fn times_of_lines_that_come_together() {
+    let disk = SimDisk::default();
+    let mut node = Alone::new(&disk);
+    let lines: [&[u8]; 8] = [
+        b"put a old", b"put a 1 ttl 2", b"get a", b"put b 1 ttl 1", b"put b 2", b"put c 1 ttl 1", b"swap c 1 2", b"put d 1 ttl 1",
+    ];
+    let said = node.ask(&lines);
+    assert_eq!(said[2], b"value 1");
+    assert!([0, 1, 3, 4, 5, 6, 7].iter().all(|n| said[*n].starts_with(b"ok ")), "{said:?}");
+    disk.wait(1999);
+    assert_eq!(node.ask(&[b"get a", b"get b", b"get c", b"get d", b"swap d 1 2"]), [&b"value 1"[..], b"value 2", b"value 2", b"none", b"no"]);
+    disk.wait(1);
+    let said = node.ask(&[b"swap a 1 2", b"get a", b"swap a old 2", b"put a 3 ttl 1", b"get a", b"swap a 3 4"]);
+    assert_eq!(said[..3], [b"no".to_vec(), b"none".to_vec(), b"no".to_vec()]);
+    assert_eq!(said[4], b"value 3");
+    assert!(said[5].starts_with(b"ok "));
+    disk.wait(5000);
+    drop(node);
+    assert_eq!(Alone::new(&disk).ask(&[b"get a", b"get b", b"get c", b"get d"]), [&b"value 4"[..], b"value 2", b"value 2", b"none"]);
+}
+
 /// Lines that come at the same moment are carried out one after the other, though nothing of them is safe yet.
-// rule: N13 v1, N4 v2
+// rule: N13 v2, N4 v3
 #[test]
 fn swaps_that_come_together() {
     let disk = SimDisk::default();
@@ -549,7 +640,7 @@ fn damage_is_never_answered_from() {
     panic!("nobody noticed the damage");
 }
 
-// rule: N13 v1, N11 v1
+// rule: N13 v2, N11 v1
 #[test]
 fn a_swap_from_a_damaged_value() {
     for line in ["swap b 2 3", "swap b 9 3"] {
@@ -579,12 +670,14 @@ fn tell<T: Send>(seeds: std::ops::Range<u64>, story: fn(u64) -> Result<T, String
     })
 }
 
-// rule: N1 v1, N2 v1, N3 v1, N5 v2, N6 v1, N7 v1, N11 v1, N13 v1
+// rule: N1 v2, N2 v1, N3 v2, N5 v2, N6 v1, N7 v1, N11 v1, N13 v2, N14 v1
 #[test]
 fn stories_of_groups() {
     let told = tell(0..160, group_story);
-    let (won, late): (u64, u64) = told.iter().fold((0, 0), |(won, late), t| (won + t.won, late + t.late));
+    let sum = |of: fn(&testkit::GroupTold) -> u64| told.iter().map(of).sum::<u64>();
+    let (won, late, timed, ended) = (sum(|t| t.won), sum(|t| t.late), sum(|t| t.timed), sum(|t| t.ended));
     assert!(won > 1000 && late > 1000, "{won} swaps worked, and {late} heard no");
+    assert!(timed > 1000 && ended > 100, "{timed} writes had a time, and {ended} answers came after one was over");
 }
 
 // rule: N5 v2, N7 v1, N12 v1

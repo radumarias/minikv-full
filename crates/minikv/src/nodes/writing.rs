@@ -40,7 +40,7 @@ impl<D: Disk> Node<D> {
     }
 
     /// Without more than half of the others nobody gets an answer.
-    // rule: N3 v1, N5 v2
+    // rule: N3 v2, N5 v2
     pub(super) fn see_who_is_there(&mut self) {
         let there = self.others().filter(|n| !self.is_past(self.peers[*n].heard, LONELY)).count();
         if there + 1 < self.most() {
@@ -58,7 +58,7 @@ impl<D: Disk> Node<D> {
     /// Finds out what is decided, carries it out and answers. The one that leads waits until the disks of more than half know that a
     /// write is decided, not only the write. If a folder is lost then and the group begins anew without that write, the
     /// others find out that they have another history.
-    // rule: N1 v1, N2 v1, N7 v1
+    // rule: N1 v2, N2 v1, N7 v1
     pub(super) fn decide(&mut self) -> Result<(), Error> {
         let mut known = self.journal.decided;
         if self.role == Role::Leads {
@@ -121,7 +121,7 @@ impl<D: Disk> Node<D> {
     }
 
     /// Takes what the one that leads sent. The answer says how far this node has the same log.
-    // rule: N1 v1, N6 v1
+    // rule: N1 v2, N6 v1
     pub(super) fn take_log(&mut self, from: usize, message: Message) {
         let Message::Log { term, before, decided, round, writes } = message else { return };
         self.see_term(term);
@@ -148,7 +148,7 @@ impl<D: Disk> Node<D> {
     }
 
     /// Adds what is missing, and replaces what is different. False if something would be replaced that is decided.
-    // rule: N1 v1
+    // rule: N1 v2
     fn take_writes(&mut self, before: Mark, writes: Vec<Vec<u8>>) -> bool {
         let mut mark = before;
         for bytes in writes {

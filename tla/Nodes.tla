@@ -180,7 +180,7 @@ Spec == Init /\ [][Next]_vars
 (* --- what must always hold, beside the two Asserts above ------------------------------------------------------------ *)
 
 (* Whoever leads in the newest term has everything that got its ok. *)
-\* rule: N1 v1, N7 v1
+\* rule: N1 v2, N7 v1
 NothingIsLost ==
   \A n \in Nodes : role[n] = "leader" /\ (\A m \in Nodes : term[m] <= term[n]) => IsPrefix(decided, log[n])
 
