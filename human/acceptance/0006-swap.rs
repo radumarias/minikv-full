@@ -374,7 +374,7 @@ fn is_ok(said: &Said, number: u64) {
     assert_eq!(said.err, "");
 }
 
-// rule: S20 v1, S3 v1
+// rule: S20 v1, S3 v2
 #[test]
 fn s20_the_example_of_the_user() {
     let room = Room::new();
@@ -759,7 +759,7 @@ struct Plain {
     number: u64,
 }
 
-// rule: S20 v1, S3 v1, S4 v2, S14 v1
+// rule: S20 v1, S3 v2, S4 v2, S14 v1
 #[test]
 fn s20_calls_against_a_plain_map() {
     all_seeds(0..150, |seed| {
@@ -849,7 +849,7 @@ fn try_swap(sim: &Sim, old: &str, new: &str) -> Result<Option<u64>, Error> {
     Store::open(sim.clone())?.swap(b"seat", old.as_bytes(), new.as_bytes())
 }
 
-// rule: S2 v1, S1 v2, S12 v2, S20 v1
+// rule: S2 v1, S1 v3, S12 v2, S20 v1
 #[test]
 fn s2_any_trouble_at_any_moment() {
     let points = AtomicU64::new(0);
@@ -891,7 +891,7 @@ fn s2_any_trouble_at_any_moment() {
     assert!(points.into_inner() > 1_000);
 }
 
-// rule: S1 v2, S20 v1
+// rule: S1 v3, S20 v1
 #[test]
 fn s1_what_a_no_rests_on_stays() {
     let seen = AtomicU64::new(0);
@@ -948,7 +948,7 @@ fn s12_no_swap_after_an_error() {
     assert!(errors > 2);
 }
 
-// rule: S18 v1, S20 v1
+// rule: S18 v2, S20 v1
 #[test]
 fn s18_the_files_stay_small() {
     let sim = Sim::new(3);
@@ -969,7 +969,7 @@ fn s18_the_files_stay_small() {
     assert_eq!((value(&store, "n"), value(&store, "big").map(|v| v.len())), (Some(old(1_000)), Some(400_000)));
 }
 
-// rule: S11 v1, S20 v1
+// rule: S11 v2, S20 v1
 #[test]
 fn s11_a_swap_tells_damage() {
     let sim = Sim::new(4);
@@ -1017,7 +1017,7 @@ fn s11_a_swap_tells_damage() {
     assert!(told.into_inner() > 1_000);
 }
 
-// rule: S11 v1, S20 v1
+// rule: S11 v2, S20 v1
 #[test]
 fn s11_the_command_tells_damage() {
     let room = Room::new();
@@ -1307,7 +1307,7 @@ fn n3_with_too_few_nodes_there_is_only_retry() {
     ok(&group.ask(&format!("swap a {} z", &seen[6..])));
 }
 
-// rule: N9 v2, N13 v2
+// rule: N9 v3, N13 v2
 #[test]
 fn n9_no_swap_in_the_folder_of_a_node() {
     let mut group = Group::running(3);
