@@ -2,6 +2,7 @@
 
 use crate::layout::{Entry, Place};
 use std::collections::BTreeMap;
+use std::ops::Bound;
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Index {
@@ -41,6 +42,11 @@ impl Index {
     /// Sorted by the bytes of the keys.
     pub(crate) fn iter(&self) -> impl Iterator<Item = (&Vec<u8>, &Place)> {
         self.places.iter()
+    }
+
+    /// The same from this key on.
+    pub(crate) fn from(&self, first: &[u8]) -> impl Iterator<Item = (&Vec<u8>, &Place)> {
+        self.places.range::<[u8], _>((Bound::Included(first), Bound::Unbounded))
     }
 
     /// Takes away what has ended by now. An older value of such a key isn't here any more, so it can't come back.

@@ -1,0 +1,84 @@
+//! Any lines and any bytes for a node, with restarts, against the slow and simple version.
+#![no_main]
+
+use arbitrary::Arbitrary;
+use libfuzzer_sys::fuzz_target;
+use minikv::nodes::{Node, Out};
+use reference::Reference;
+use testkit::SimDisk;
+
+#[derive(Arbitrary, Debug)]
+enum Step {
+    Put(u8, Vec<u8>),
+    Del(u8),
+    Get(u8),
+    Line(Vec<u8>),
+    Message(u8, Vec<u8>),
+    Restart,
+}
+
+/// Hands in the line and returns its answer.
+fn ask(node: &mut Node<SimDisk>, now: &mut u64, line: &[u8]) -> Vec<u8> {
+    node.line(*now, line);
+    let number = *now;
+    loop {
+        *now += 50;
+        assert!(*now < number + 10_000, "no answer");
+        for out in node.work(*now).unwrap() {
+            match out {
+                Out::Answer(n, text) if n == number => return text,
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+}
+
+// rule: N3 v1, N4 v1, N8 v1
+fuzz_target!(|steps: Vec<Step>| {
+    let disk = SimDisk::default();
+    let start = || Node::open(disk.clone(), 0, 1, 1).unwrap();
+    let (mut node, mut now, mut reference) = (start(), 0, Reference::default());
+    let mut ask = |node: &mut Node<SimDisk>, line: &[u8]| loop {
+        let answer = ask(node, &mut now, line);
+        // Only a node that has just started isn't sure.
+        if answer != b"retry" {
+            return answer;
+        }
+    };
+    let key = |k: u8| format!("k{}", k % 4);
+    for step in steps {
+        match step {
+            Step::Put(k, value) if !value.contains(&b'\n') => {
+                let line = [b"put ", key(k).as_bytes(), b" ", &value].concat();
+                let before = reference.clone();
+                let answer = ask(&mut node, &line);
+                let (_, code) = reference.load(&[&line[..], b"\n"].concat());
+                let with_time = reference.sorted();
+                reference.now = u64::MAX;
+                let is_timed = reference.sorted() != with_time;
+                reference.now = 0;
+                if code != 0 || is_timed {
+                    reference = before;
+                    assert!(answer.starts_with(b"error "));
+                } else {
+                    assert!(answer.starts_with(b"ok "));
+                }
+            }
+            Step::Del(k) => {
+                reference.del(key(k).as_bytes());
+                assert!(ask(&mut node, format!("del {}", key(k)).as_bytes()).starts_with(b"ok "));
+            }
+            Step::Get(k) => {
+                let right = reference.value(key(k).as_bytes()).map_or(b"none".to_vec(), |v| [b"value ", &v[..]].concat());
+                assert_eq!(ask(&mut node, format!("get {}", key(k)).as_bytes()), right);
+            }
+            Step::Line(line) if !line.contains(&b'\n') && !line.starts_with(b"put ") && !line.starts_with(b"del ") => {
+                let answer = ask(&mut node, &line);
+                assert!(line.starts_with(b"get ") || answer.starts_with(b"error "));
+            }
+            Step::Message(from, bytes) => node.message(usize::from(from), &bytes),
+            Step::Restart => node = start(),
+            _ => {}
+        }
+    }
+});

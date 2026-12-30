@@ -1,0 +1,391 @@
+diff --git a/crates/minikv/tests/api.rs b/crates/minikv/tests/api.rs
+index b19eb8e..7191c0b 100644
+--- a/crates/minikv/tests/api.rs
++++ b/crates/minikv/tests/api.rs
+@@ -5,6 +5,29 @@
+ #![allow(dead_code, unused_imports, clippy::all)]
+ #![cfg(not(loom))]
+ 
++mod nodes {
++    use minikv::nodes::{Node, Out, MAX_NODES};
++    use minikv::store::{Disk, Error};
++
++    const _: () = assert!(MAX_NODES == 7);
++    fn _out_can() {
++        fn needs<T: std::fmt::Debug>() {}
++        needs::<Out>();
++    }
++    fn _out_is_one_of(x: Out) {
++        match x {
++            Out::Send(x0, x1) => { let _: usize = x0; let _: Vec<u8> = x1; }
++            Out::Answer(x0, x1) => { let _: u64 = x0; let _: Vec<u8> = x1; }
++        }
++    }
++    fn _node_calls<D: Disk>() {
++        let _: fn(D, usize, usize, u64) -> Result<Node<D>, Error> = Node::<D>::open;
++        let _: fn(&mut Node<D>, u64, &[u8]) = Node::<D>::line;
++        let _: fn(&mut Node<D>, usize, &[u8]) = Node::<D>::message;
++        let _: fn(&mut Node<D>, u64) -> Result<Vec<Out>, Error> = Node::<D>::work;
++    }
++}
++
+ mod store {
+     use minikv::store::{Change, Disk, Error, Store, Write, MAX_KEY, MAX_SECONDS, MAX_VALUE};
+ 
+diff --git a/docs/RULES.md b/docs/RULES.md
+index 21aecad..ecae779 100644
+--- a/docs/RULES.md
++++ b/docs/RULES.md
+@@ -5,6 +5,18 @@ as their own comments say. A hidden test shows up only as "yes", so that the age
+ 
+ | Rule | Version | Code | Tests | Simulation, model or proof | Hidden test |
+ |---|---:|---|---|---|---|
++| [N1](../human/contracts/nodes.md#n1) Ok means safe on more than half | 1 |  |  |  |  |
++| [N2](../human/contracts/nodes.md#n2) One order for everybody | 1 |  |  |  |  |
++| [N3](../human/contracts/nodes.md#n3) Retry says that it isn't sure | 1 |  |  |  |  |
++| [N4](../human/contracts/nodes.md#n4) One answer for each line | 1 |  |  |  |  |
++| [N5](../human/contracts/nodes.md#n5) It goes on with more than half | 1 |  |  |  |  |
++| [N6](../human/contracts/nodes.md#n6) Who comes back catches up | 1 |  |  |  |  |
++| [N7](../human/contracts/nodes.md#n7) A folder that was lost | 1 |  |  |  |  |
++| [N8](../human/contracts/nodes.md#n8) A client harms nobody | 1 |  |  |  |  |
++| [N9](../human/contracts/nodes.md#n9) The folder belongs to the node | 1 |  |  |  |  |
++| [N10](../human/contracts/nodes.md#n10) Started wrong | 1 |  |  |  |  |
++| [N12](../human/contracts/nodes.md#n12) Quiet, and with one list | 1 |  |  |  |  |
++| [N11](../human/contracts/nodes.md#n11) Trouble ends the node | 1 |  |  |  |  |
+ | [S1](../human/contracts/store.md#s1) Ok means safe | 2 | [look](../crates/minikv/src/commands.rs)<br>[write](../crates/minikv/src/commands.rs)<br>[make_names_safe](../crates/minikv/src/folder.rs)<br>[make](../crates/minikv/src/folder.rs)<br>[sync](../crates/minikv/src/folder.rs)<br>[sync_folder](../crates/minikv/src/folder.rs)<br>[open](../crates/minikv/src/store.rs)<br>[write](../crates/minikv/src/store.rs)<br>[write_timed](../crates/minikv/src/store.rs)<br>[add](../crates/minikv/src/store.rs)<br>[turn_page](../crates/minikv/src/store.rs)<br>[settle](../crates/minikv/src/store.rs) | [the_time_is_as_safe_as_the_value](../crates/minikv/tests/ends.rs)<br>[killed_at_every_point](../crates/minikv/tests/simulated.rs)<br>[without_power_at_every_point](../crates/minikv/tests/simulated.rs)<br>[another_program_is_killed_while_a_load_waits](../crates/minikv/tests/simulated.rs)<br>[stories_of_many_blows](../crates/minikv/tests/simulated.rs)<br>[stories_of_large_values](../crates/minikv/tests/simulated.rs)<br>[every_kind_of_trouble_while_it_tidies](../crates/minikv/tests/tidy.rs)<br>[killed_at_any_moment](../crates/minikv/tests/tidy.rs)<br>[a_load_that_is_killed](../crates/minikv/tests/trouble.rs)<br>[no_ok_if_the_name_of_the_folder_can_not_be_made_safe](../crates/minikv/tests/trouble.rs) | [story](../crates/testkit/src/story.rs) | yes |
+ | [S2](../human/contracts/store.md#s2) In order, and never by halves | 1 | [read](../crates/minikv/src/reading.rs)<br>[read_rest](../crates/minikv/src/reading.rs)<br>[add](../crates/minikv/src/store.rs)<br>[turn_page](../crates/minikv/src/store.rs)<br>[settle](../crates/minikv/src/store.rs) | [all_or_none_after_every_kind_of_trouble](../crates/minikv/tests/batch.rs)<br>[the_time_is_as_safe_as_the_value](../crates/minikv/tests/ends.rs)<br>[killed_at_every_point](../crates/minikv/tests/simulated.rs)<br>[without_power_at_every_point](../crates/minikv/tests/simulated.rs)<br>[an_error_at_every_point](../crates/minikv/tests/simulated.rs)<br>[stories_of_many_blows](../crates/minikv/tests/simulated.rs)<br>[stories_of_large_values](../crates/minikv/tests/simulated.rs)<br>[a_short_life](../crates/minikv/tests/small.rs)<br>[every_kind_of_trouble_while_it_tidies](../crates/minikv/tests/tidy.rs)<br>[killed_at_any_moment](../crates/minikv/tests/tidy.rs)<br>[a_load_that_is_killed](../crates/minikv/tests/trouble.rs)<br>[a_compact_that_is_killed](../crates/minikv/tests/trouble.rs) | [story](../crates/testkit/src/story.rs) | yes |
+ | [S3](../human/contracts/store.md#s3) Every write has a number | 1 | [number](../crates/minikv/src/store.rs)<br>[write](../crates/minikv/src/store.rs)<br>[write_timed](../crates/minikv/src/store.rs) | [a_batch_by_the_calls](../crates/minikv/tests/batch.rs)<br>[every_write_gets_the_next_number](../crates/minikv/tests/calls.rs)<br>[compact_keeps_everything_and_takes_little_room](../crates/minikv/tests/calls.rs)<br>[the_example_of_the_user](../crates/minikv/tests/commands.rs)<br>[loads_gets_and_scans](../crates/minikv/tests/like_reference.rs)<br>[calls](../crates/minikv/tests/like_reference.rs)<br>[stories_of_many_blows](../crates/minikv/tests/simulated.rs)<br>[all_day_long](../crates/minikv/tests/tidy.rs)<br>[ten_programs_at_once](../crates/minikv/tests/trouble.rs)<br>[fuzz_target](../fuzz/fuzz_targets/calls.rs) | [story](../crates/testkit/src/story.rs) | yes |
+diff --git a/human/changes/0005-nodes.md b/human/changes/0005-nodes.md
+new file mode 100644
+index 0000000..21725e8
+--- /dev/null
++++ b/human/changes/0005-nodes.md
+@@ -0,0 +1,66 @@
++> **HUMAN PART, AI-SIMULATED.** An AI plays the person here. The agent that proposed the contract put this page together from the person's written answers.
++
++# 5. The same store on several computers
++
++The contract: [Nodes](../contracts/nodes.md), N1 to N12. The issue: [0005-nodes](../../issues/0005-nodes.md). What a page like this has to hold comes from [the start](../sources/README.md#start).
++
++## The brief
++
++> One computer can break or be switched off, and then my scripts have nothing to work with. I want to run the store on three computers that all hold the same. On each one I start `minikv <dir> node ID ADDR,ADDR,ADDR`, with the same list everywhere, and my scripts send lines like `put milk 2` or `get milk` to any of them over the network. As long as more than half of the computers run and reach each other, everything works. When one of them says `ok`, the data is safe on more than half of them, so if one breaks for good, nothing is lost. One that was away catches up by itself. They must never tell me different things: what was answered with `ok` is there for everybody who asks later. For example, I send `put milk 2` to the first computer and get `ok 1`. Then I pull its plug, and a few seconds later `get milk` on one of the other two gives `value 2`.
++
++[INTERFACE.md](../../INTERFACE.md) has the part "On several computers", which came with the brief and says how it is used.
++
++## The guesses and the answers
++
++| Guess of the agent | What the person said |
++|---|---|
++| 1. Only one node at a time gives real answers, and all others say `retry` at once | "Fine. `retry` means that I ask again, and I don't need to know which one does the work. Passing the line on to the right one and answering for it would be just as fine." |
++| 2. A group starts with more than half of its nodes, also the very first time. An empty node that nobody has met counts as new | "Fine. I'd expect an empty node to get everything from the others again, and I know that this is only safe for one at a time. Clash 1 says what is missing." |
++| 3. If more than half of the folders are lost at the same time, the group stays with `retry` for good | "Yes. I'd rather have no answer than an old one." |
++| 4. A write that got `retry` may have happened, and is not taken back | "Fine. If I ask again after `retry`, the write may happen twice." |
++| 5. After a computer breaks, everything stands still for 1 to 3 seconds, in bad cases for up to 10 | "Fine, as long as I get something else than `retry` within 10 seconds while more than half are there." |
++| 6. N counts the writes of the group: 1, 2, 3 and so on | **Corrected:** "I don't need that. The number only has to go up, it may skip some." |
++| 7. The number of nodes and the ID are fixed. Other addresses are fine | **Corrected:** "No, not with other addresses either: the list never changes for now. If I start a node with another list or another place than before, that's a mistake, and an error with 3 is the best." |
++| 8. Every write that there ever was stays on the disk and takes some memory | "Fine for now, the files may grow." |
++| 9. A last line without a line break isn't carried out | "Yes, do nothing with it." |
++| 10. While a node runs, `get` and `scan` on its folder end with exit code 3 | "Fine." |
++| 11. After a stop, `get` and `scan` show only what the node knows to be safe on more than half | "Fine, but see clash 2." |
++| 12. An ordinary store can't become part of a group | "Fine, an error with 3. I don't need to take an ordinary store over into a group." |
++| 13. At most 500 connections at once, and more are closed at once | "Fine, but see clash 4." |
++| 14. A node says nothing when it is ready | "Fine." |
++
++## The clashes and the answers
++
++Another agent checked the proposal. The agent that proposed it got only the answers, so the left column says which place it took them to be about.
++
++| Where | What the person said | What it became |
++|---|---|---|
++| 1. N1 promises that nothing is lost, and guess 2 has a case in which it is | "(a). Write the exception down. And if a node comes back and finds that the others have another history than its own: an error with 3 and a message, and its files stay as they are. What was answered with `ok` must never vanish without a word." | N1 names the exception, N7 says it, and criterion 12 |
++| 2. `get` and `scan` in the folder of a stopped node leave out writes that may have had their `ok` | "(c). Leave them out and say on stderr that there are some, because nothing that got its `ok` may vanish without a word. N9 should say it the way it is, as in (a)." | N9, and criterion 10 |
++| 3. The 10 seconds of N5, and files that only grow and are read at the start | "(a), with 1,000,000,000 bytes. That it takes longer beyond that is fine, the files may grow for now." | N5 |
++| 4. At most 500 connections, and none is closed because it is quiet | "(b), but never one that was quiet for less than 10 seconds, and never a client that only waits for its answer. And yes, the other nodes always get in." | N8 |
++| 5. Whether N is 1, 2, 3 or may skip numbers | "(b). It only has to go up, and it may skip numbers." | N1, and criteria 1 and 2 |
++| 6. In the brief the first computer answers with `ok`, and it may be another one that has to answer | "(a) is fine, `retry` means that I ask again. (b) is just as fine if you prefer it." | N3, as it was proposed. The person said later: "that one may say `retry`, and my script asks the next one" |
++| 7. A computer that doesn't answer at all, and the 10 seconds | "(a), in N5: my scripts give up by themselves at a computer that doesn't answer, and that waiting doesn't count for the 10 seconds. `INTERFACE.md` stays as it is." | N5 |
++| 8. A node's own address may be found under one like 127.0.1.1, where no other computer gets in | "(b), a message on stderr, but not the same one many times in a second. The node listens on its own address, as `INTERFACE.md` says." | N12, a constraint, and criterion 11. The person said later: "If its own address can be reached only from its own computer, while other addresses in the list can't be on it, the node says so on stderr. It still listens on its own address, as `INTERFACE.md` says. If all addresses in the list are on one computer, it says nothing." |
++| 9. Commands on the folder `minikv.node` inside the folder of a node, which would have been an ordinary store | "(b). The folder of a node belongs to the node, with everything in it." | N9. There is no folder inside any more, but a file `minikv.node`, and every version of the program ends with exit code 3 there |
++| 10. Two nodes whose lists differ | "(a), like your example. Not the same message many times in a second." | N12, and criterion 11. The same message comes at most once in 10 seconds |
++
++To the criteria: "2: the three numbers only have to go up. They needn't be 1, 2 and 3. 8 and 9: add that a stopped node which is started with another list, also only with another address or another order, or with another ID, ends with 3 and changes nothing. A new one for clash 10, and one for clash 2. The others say what I mean, with what follows from the clashes." And later: "criterion 10: it only makes sense if the third one is the node that answers at that moment. Please say so there."
++
++## Acceptance criteria
++
++1. **N1, N2** *Given* three nodes with empty folders, *when* a client gets `ok N` for `put milk 2` from one of them and that one is killed with `kill -9`, *then* a client that asks the other two in turn gets `value 2` for `get milk` within 10 seconds. *When* all three are killed and started again, *then* it is still `value 2`, and the next `put` gets a higher number.
++2. **N4** *Given* a connection to the node that answers, *when* `put a 1`, `get a`, `put a two words`, `get a`, `del a`, `get a`, `putt a 1`, an empty line, `put a 1 ttl 60`, `compact` and `get a` come at once, *then* the answers are `ok`, `value 1`, `ok`, `value two words`, `ok`, `none`, four that begin with `error`, and `none`, in this order, and the three numbers go up.
++3. **N2, N3** *Given* three or five nodes and several clients that put, delete and get the same few keys and ask again after `retry`, *when* nodes are killed, stopped for a while, lose their power, or lose, repeat or delay messages at any moment, *then* all answers fit one order, in which each has its place between its question and its answer, and a write with `retry` has it before the next question that is answered, or none at all.
++4. **N5** *Given* three nodes, *when* one is killed or never started, *then* a client that asks all in turn gets something else than `retry` within 10 seconds. *When* two of the three are killed, *then* the third one answers `retry` to each `put`, `del` and `get` within 5 seconds, and once one of the two is back, a client gets another answer within 10 seconds.
++5. **N6** *Given* three nodes, one of them killed, *when* 1000 keys are written, the third one is started again, and 5 seconds after that one of the other two is killed for good, *then* all 1000 keys can be read within 10 seconds.
++6. **N7** *Given* three nodes with 1000 keys, *when* one is killed, its folder is removed, it is started again while the other two run, and 5 seconds later another one is killed, *then* all keys can be read and new ones written. *Given* three nodes with a key that got its `ok` while the third one was stopped, *when* the second one is killed, its folder is removed, the first one is killed, and then the second and third are started, *then* nobody ever answers `none` for that key, and once the first one is back it is found within 10 seconds.
++7. **N8** *Given* 50 clients that write at the same time, one that asks for a value of 1,000,000 bytes again and again and reads nothing, one that sends 100,000,000 bytes without a line feed, one that sends any bytes, and some that go away in the middle of a line, *when* they are all connected to the node that answers, *then* it goes on, and each of the 50 gets all its answers.
++8. **N9** *Given* a node, *when* somebody says `put a 1`, `del a`, `compact`, `load` or `batch` in its folder, while it runs or after it was stopped, *then* the exit code is 3 and no file has changed. *When* it was stopped 5 seconds after `put milk 2` got its `ok`, *then* `get milk` in its folder prints `2` and `scan` shows it, with exit code 0 and nothing on stderr. *Given* an ordinary store, *when* somebody says `node 0 localhost:7000` there, *then* the exit code is 3 and the store is as it was.
++9. **N10, N11** *Given* the ID 3 or `x` with three addresses, eight addresses, an address without a port or the same one twice, *then* the exit code is 2 and there is no folder. *Given* a stopped node, *when* it is started with another ID, or with a list in which one address or the order is different, *then* the exit code is 3 and its files are as they were. *Given* a stopped node with a byte of its `minikv.node` changed, *when* it is started, *then* the exit code is 3 and stderr names the file, and the other two go on.
++10. **N9** *Given* three nodes of which two were killed, the third one being the one that answers at that moment, *when* it gets `put late 1` just before it notices, answers `retry`, and is stopped, *then* `get late` and `scan` in its folder don't show it, the exit codes are those of the store, and stderr says that there are newer writes that may not count.
++11. **N12, N7** *Given* a node that was started with a list in another order than the other two, *when* they all run for 10 seconds, *then* the other two answer their clients, stderr says that a list differs, and no message comes many times in a second. *Given* a node that waits as in 6, *then* its stderr names the nodes for which it waits, and no message comes many times in a second either. *Given* node 0 with the list `127.0.0.1:7000,192.0.2.1:7000,192.0.2.2:7000`, *then* its stderr says that the others can't reach it. With three addresses that begin with `127.0.0.1` it says nothing like that.
++12. **N7** *Given* three nodes of which only the first two ran and have a key that got its `ok`, *when* both are stopped, the folder of the second one is removed, the second and third are started and take a write, and then the first one is started, *then* the first one ends with exit code 3 and a message, and its files are as they were.
++
++The orders of events in 3 can't be tried out one by one with the real program. A model in TLA+ and a simulation of the real code with a network, clocks and disks from a seed go through many of them.
+diff --git a/human/contracts/CONTRACTS.md b/human/contracts/CONTRACTS.md
+index b3b99d9..bdc3dd7 100644
+--- a/human/contracts/CONTRACTS.md
++++ b/human/contracts/CONTRACTS.md
+@@ -2,7 +2,7 @@
+ 
+ # Contracts
+ 
+-Page version 5. A contract says what a part takes in, what it gives back and what it must never break. Each part has a page of its own.
++Page version 6. A contract says what a part takes in, what it gives back and what it must never break. Each part has a page of its own.
+ Every rule has an ID and a version, like `S4 v1`. Code, tests and decisions refer to rules by ID.
+ Signatures are part of the contract. How the inside works is up to the author.
+ 
+@@ -20,3 +20,4 @@ Signatures are part of the contract. How the inside works is up to the author.
+ | Part | What it is for | Rules |
+ |---|---|---|
+ | [Store](store.md) | Keys and values on the disk, and the commands of `minikv` | S1 to S19 |
++| [Nodes](nodes.md) | The same store on several computers, for clients on the network | N1 to N12 |
+diff --git a/human/contracts/nodes.md b/human/contracts/nodes.md
+new file mode 100644
+index 0000000..cd46640
+--- /dev/null
++++ b/human/contracts/nodes.md
+@@ -0,0 +1,119 @@
++> **HUMAN PART, AI-SIMULATED.**
++
++# Nodes
++
++Page version 1. Part of the [contracts](CONTRACTS.md). Builds on the [store](store.md).
++
++## 1. Goal
++
++Several computers, each with a folder of its own, hold the same keys and values. As long as more than half of them run and reach each other, somebody's scripts can write and read. What was answered with `ok` isn't lost when a computer breaks, and nobody is ever told something older than what somebody was told before.
++
++A **node** is the program with `node` on one of the computers. The **group** is all nodes in the list. **More than half** always means more than half of the whole list: 2 of 3, 3 of 4, 3 of 5. A **client** is a program that connects to a node and sends lines.
++
++## 2. Models and calls
++
++The commands are what a person types and what a client sends. The calls below them are for tests, which put a network that loses messages, a clock of their own and a disk that fails on purpose around several nodes in one program.
++
++<!-- made from nodes.toml by scripts/contracts.py, don't edit -->
++
++```mermaid
++classDiagram
++  class Node {
++    the writes of the group, in their order, as far as this node has them
++    what it promised to the others
++    open(a disk, the ID of the node, how many nodes the group has, any number, from which everything comes that has to look random)
++    line(a number for this line, the line of a client, without its line break)
++    message(the ID of another node, bytes that this one gave back for Send)
++    work(the time in milliseconds, from any start on, which never goes back)
++  }
++  Node --> Out : gives back
++  Node --> Disk : keeps its files on
++  class Out {
++    <<one of>>
++    Send
++    Answer
++  }
++```
++
++**Node:** One node of a group, without its network and its clock. Whoever holds it brings it what came, and sends what it gives back.
++
++| Part | What it is |
++|---|---|
++| `writes` | the writes of the group, in their order, as far as this node has them |
++| `state` | what it promised to the others |
++
++**Out:** Something that has to go out now.
++
++| One of | When |
++|---|---|
++| `Send` | These bytes go to the node with this ID. They may get lost, come late, twice or in another order. |
++| `Answer` | The answer to the line that was handed in with this number, without a line break. |
++
++| Fixed number | Value | What for |
++|---|---:|---|
++| `MAX_NODES` | 7 | The most nodes that a group can have. The fewest is 1. |
++
++| Call | Takes | Returns | Errors | For example |
++|---|---|---|---|---|
++| `Node.open` | a disk, the ID of the node, how many nodes the group has, any number, from which everything comes that has to look random | the node as its files say. An empty folder is a new node. The **Disk** is one that belongs to this node alone | Damaged, Io | open an empty folder as node 0 of 3: a node that knows nothing yet |
++| `Node.line` | a number for this line, the line of a client, without its line break | nothing. A later `work` gives back exactly one answer with this number, unless the node ends before. Lines are carried out in the order in which they are handed in | none | number 17, `put milk 2` |
++| `Node.message` | the ID of another node, bytes that this one gave back for `Send` | nothing. Bytes that no node could have sent change nothing | none | what node 1 sent to node 0 |
++| `Node.work` | the time in milliseconds, from any start on, which never goes back | all that has to go out, once everything that it promises is safe on the disk. It wants to be called soon after each `line` and `message`, and every 50 milliseconds anyway | Damaged, Io. The node has to end then | after `put milk 2` a message for each of the others, and once one of two has said that it has it: the answer 17, `ok 1` |
++
++| Say this | Answer | For example |
++|---|---|---|
++| `minikv <dir> node ID ADDR,ADDR,...` | Runs the node with this place in the list, counted from 0, until somebody stops it. Prints nothing on stdout. Exit code 2 if it is typed wrong, 3 if there is trouble | `minikv shop node 0 pc1:7000,pc2:7000,pc3:7000` on pc1, the same with `node 1` on pc2 and `node 2` on pc3 |
++| `put K V` | as a line to a node: `ok N` once the write is safe on the disks of more than half of the nodes, or `retry` | `put milk 2` in a new group: `ok 1` |
++| `del K` | as a line to a node: `ok N` in the same way, also if the key was missing, or `retry` | `del milk`: `ok 2` |
++| `get K` | as a line to a node: `value V`, or `none` if there is no such key, or `retry` | `get milk`: `value 2` |
++| `any other line` | `error`, a space and what is wrong | `put milk`: `error there is no space behind the key` |
++
++<!-- end of the generated part -->
++
++## 3. Rules
++
++* <a id="n1"></a>**N1 v1 Ok means safe on more than half.** A `put` or `del` that a node answered with `ok N` is safe on the disks of more than half of the nodes. It is there from then on for everybody, until a later write changes the same key, whatever happens to fewer than half of the nodes, and also if all of them are killed or lose their power at once and come back. N goes up with each write of the group, and it may skip numbers. There is one exception, for a folder that was lost while other nodes weren't there: [N7](#n7) says which.
++* <a id="n2"></a>**N2 v1 One order for everybody.** All answers of all nodes fit one order of the writes, and each `put`, `del` and `get` has its place in it between the moment when it was sent and its answer. So once a write was answered with `ok`, or a `get` has shown it, no `get` that is sent later gives something older, on any node. This also holds for a node that was stopped or cut off for a while and doesn't know yet what the others did in the meantime.
++  *Depends on:* [N1 v1](#n1)
++* <a id="n3"></a>**N3 v1 Retry says that it isn't sure.** A node answers `retry` if it can't say `ok`, `value` or `none` now: because another node has to answer at the moment, too few of the others are there, or it takes too long. Once all lines before it on the same connection are answered, a line gets its answer within 5 seconds, with `retry` at the latest. A `get` with `retry` has changed nothing. A `put` or `del` with `retry` was carried out once or not at all. Which of the two is settled before anything that is sent after this `retry` gets another answer than `retry`: so a `get` that comes later and is answered shows whether it happened, and that doesn't change any more. If the connection breaks before the answer, the write was carried out once, or not at all, or is carried out soon.
++  *Depends on:* [N2 v1](#n2)
++* <a id="n4"></a>**N4 v1 One answer for each line.** Each line that ends with a line feed gets exactly one line back, in the order of the lines, and the lines of one connection are carried out one after the other, also if many come at once without waiting. `put K V` and `del K` are written as in a `load` ([S5](store.md#s5)), with the same limits, and `get K` is written like `del K`, and a carriage return belongs to V. All bytes come back as they went in. Every other line gets an answer that begins with `error`: an empty one, `compact`, `scan`, one with a time as in a `load` (`put a 1 ttl 60`), one with an empty key or one that is too long. Nothing is stored then, and the connection goes on. A last line without a line feed isn't carried out, because nobody knows whether it was whole. If the client only stops sending, it still gets all answers before the node closes the connection.
++* <a id="n5"></a>**N5 v1 It goes on with more than half.** While more than half of the nodes run and reach each other, a client that asks all nodes in turn, again and again, gets another answer than `retry` within 10 seconds. How long it waits for a computer that doesn't answer at all doesn't count, and neither does more than one second between its questions. The same holds right after any node was stopped, killed or cut off, after nodes came back, and when a group starts for the first time, even if some of the nodes have never been started. A node that starts reads its files first, so this is promised as long as they have at most 1,000,000,000 bytes, and with more it may take longer. With half of the nodes or fewer, every answer is `retry` or `error`.
++* <a id="n6"></a>**N6 v1 Who comes back catches up.** A node that was stopped or killed, lost its power or was cut off goes on with its folder and gets by itself what it missed. Nobody has to do anything, and the others go on in the meantime. It counts for the "more than half" of [N5](#n5) as soon as it reaches the others, and holds everything soon after.
++  *Depends on:* [N1 v1](#n1)
++* <a id="n7"></a>**N7 v1 A folder that was lost.** A node whose folder was lost can be started again with an empty or missing one, with the same ID and list. While all others are there, it gets everything back from them by itself, and nothing that was answered is lost or answered differently, also if another node breaks after it has caught up. If not all of them are there, and one that is there has met this node before, then it could be the only one that knew a write. So it waits until all others have answered it, does not count for the "more than half" until then, and answers `retry`. It waits as well if so many have lost their folders at the same time that they are more than half of the nodes. While it waits, it says on stderr for which nodes.
++  The exception: if none of the nodes that are there has ever met this one, or heard of it from another, the node counts as new, because a group can start before all of its nodes were there once. If its folder was lost all the same, and those that knew it aren't there, then writes that were answered with `ok` can be missing in what the group does from then on. But they don't vanish without a word: a node that comes back and finds that the others have another history than its own ends with exit code 3 and a message, and its files stay as they are.
++  *Depends on:* [N1 v1](#n1), [N2 v1](#n2)
++* <a id="n8"></a>**N8 v1 A client harms nobody.** At least 50 clients can be connected to one node at the same time, and all of them get their answers. Whatever a client sends, however long a line is, however fast it sends, and also if it reads no answers, stops in the middle of a line or goes away: the node goes on, and the other clients get their answers within the times of these rules. A node has at most 500 connections with clients. If one more comes, it closes the one that has been quiet for the longest time, but never one that was quiet for less than 10 seconds or that waits for an answer. If there is none, it closes the new one. The other nodes always get in.
++* <a id="n9"></a>**N9 v1 The folder belongs to the node.** From the first start on, the folder belongs to the node, with everything in it. `put`, `del`, `load`, `batch` and `compact` on it end with exit code 3 and change nothing, also while the node is stopped. `node` on a folder that holds an ordinary store, or one whose `minikv.data` is gone, ends with exit code 3 and changes nothing. While the node is stopped, `get` and `scan` on its folder print what this node knows for sure to be safe on more than half of the nodes, in the form and with the exit codes of the [store](store.md#s4), and change nothing. If it also has newer writes of which it doesn't know that, they leave them out and say on stderr that there are some. So what they print can be behind the group: writes that the node hadn't heard of, and those of the last 5 seconds before it stopped, may be missing. But it is always what the group had at some moment. While the node runs, `get` and `scan` end with exit code 3.
++* <a id="n10"></a>**N10 v1 Started wrong.** `node` ends with exit code 2 and makes nothing if it is typed wrong: an ID that isn't digits or isn't a place in the list, more than 7 addresses, one that isn't `host:port` with a port from 1 to 65535, or the same one twice. It ends with exit code 3 if it can't listen on its address, or if another program runs a node on this folder. It also ends with exit code 3 if the folder belongs to a node that was started with another ID or another list before, even if only one address or the order is different: the list never changes for now. In all of these cases there is a message on stderr and nothing on stdout, and the files stay as they are.
++* <a id="n12"></a>**N12 v1 Quiet, and with one list.** A node prints nothing on stdout. On stderr it says why it ends, for which nodes it waits ([N7](#n7)), that the name of another node can't be found, that another node was started with another list or has another history, and that nobody else can reach it: that is so if its own address is found as one that only its own computer reaches, like 127.0.1.1, while another one in the list is found as an address that isn't on this computer. If all addresses are on one computer, it says nothing about that. It says the same thing at most once in 10 seconds. Nodes whose lists differ don't work together: at least one of the two says so, and each goes on as if the other one weren't there.
++
++## 4. Constraints
++
++* The folder of a node holds two files: `minikv.node` with everything in it, and `minikv.txt`, which says in a sentence for people what this folder is. A third one, `minikv.node.new`, can be there for a while. `minikv.node` is written in the same way as the `minikv.data` of an ordinary [store](store.md), so what holds there for a loss of power, a full disk and damage holds for a node too. The versions before this one end with exit code 3 on such a folder and change nothing.
++* One node after the other does the talking: at any time at most one can answer with something else than `retry`, and it asks the others each time before it answers. If it breaks, the others agree on a new one. That usually takes 1 to 3 seconds.
++* A node never answers from what it alone has. So a node that was asleep for an hour can't say something old.
++* No clock counts for what is right, only for how long something takes. The clocks of the computers may differ.
++* The nodes talk to each other over the same addresses, with connections of their own that begin with the line `minikv-node`, a version, the ID and the list. Nobody else has a reason to send such a line.
++* The list has the same addresses in the same order on every node, and never changes. A node listens on its own address and on no other, also if nobody else can reach it there ([N12](#n12)).
++* The files grow with every write, also with one that replaces another. Nothing makes them small for now. A node keeps every key in memory, and about 200 bytes for each write that there ever was, but not the values. When it starts, it reads its files once.
++* There is no flag to switch this off. The command `node` is the switch: who doesn't use it gets the same answers and the same files as before. Going back is possible with a client that reads what is there, or with `scan` in the folder of a stopped node, and a `load` into an ordinary store.
++* Later changes may make the files smaller or let nodes pass lines on to each other. What a client sees now stays right then.
++
++## 5. When things fail
++
++* <a id="n11"></a>**N11 v1 Trouble ends the node.** If the disk of a node fails, is full or refuses something, or if the node notices that its files are damaged, cut short or gone, it ends with exit code 3 and a message on stderr, and gives no `ok` that isn't true. Nobody is told anything from damaged files. When it starts, it checks everything. While it runs, it checks what it reads. The other nodes go on without it, as [N5](#n5) says.
++  *Depends on:* [N1 v1](#n1)
++
++## 6. Out of scope
++
++* Passwords and secrets on the network. Whoever reaches the port can read and write everything.
++* Other computers or programs that pretend to be a node, and nodes that were changed on purpose.
++* Adding nodes to a group, or taking them out of it.
++* Moving an ordinary store into a group. A script can `scan` it and send the lines.
++* Keys that end by themselves, `scan`, `batch` and `compact` over the network.
++* Doing a write at most once although the client sends it again. A `put` that is sent again after `retry` can count twice, and in between somebody else may have written the same key.
++* A group in which more than half of the folders were lost, or in which half or more are gone for good. The folders that are left can be read with `scan`.
++* An older copy of a node's folder that somebody puts back. That can't be told from the right one, and answers may be wrong then. An empty folder is the way to go.
++* Computers whose disk says that something is safe when it isn't.
+diff --git a/human/contracts/nodes.toml b/human/contracts/nodes.toml
+new file mode 100644
+index 0000000..26544a8
+--- /dev/null
++++ b/human/contracts/nodes.toml
+@@ -0,0 +1,92 @@
++# The models and calls of the nodes. `scripts/contracts.py write` makes the diagram and the tables of nodes.md from this file,
++# and a test that doesn't compile when the code differs. `rust` is for that test; people can skip it.
++part = "nodes"
++use = ["minikv::nodes::{Node, Out, MAX_NODES}", "minikv::store::{Disk, Error}"]
++
++[[const]]
++name = "MAX_NODES"
++value = "7"
++says = "The most nodes that a group can have. The fewest is 1."
++
++[[type]]
++name = "Node"
++generic = "D: Disk"
++says = "One node of a group, without its network and its clock. Whoever holds it brings it what came, and sends what it gives back."
++rust_fields = false
++field = [
++  { name = "writes", says = "the writes of the group, in their order, as far as this node has them" },
++  { name = "state", says = "what it promised to the others" },
++]
++uses = [
++  { name = "Out", says = "gives back" },
++  { name = "Disk", says = "keeps its files on" },
++]
++
++[[type]]
++name = "Out"
++kind = "enum"
++says = "Something that has to go out now."
++can = ["std::fmt::Debug"]
++variant = [
++  { name = "Send", rust = ["usize", "Vec<u8>"], says = "These bytes go to the node with this ID. They may get lost, come late, twice or in another order." },
++  { name = "Answer", rust = ["u64", "Vec<u8>"], says = "The answer to the line that was handed in with this number, without a line break." },
++]
++
++[[call]]
++on = "Node"
++name = "open"
++takes = ["a disk", "the ID of the node", "how many nodes the group has", "any number, from which everything comes that has to look random"]
++returns = "the node as its files say. An empty folder is a new node. The **Disk** is one that belongs to this node alone"
++errors = "Damaged, Io"
++example = "open an empty folder as node 0 of 3: a node that knows nothing yet"
++rust = "fn(D, usize, usize, u64) -> Result<Node<D>, Error>"
++
++[[call]]
++on = "Node"
++name = "line"
++takes = ["a number for this line", "the line of a client, without its line break"]
++returns = "nothing. A later `work` gives back exactly one answer with this number, unless the node ends before. Lines are carried out in the order in which they are handed in"
++example = "number 17, `put milk 2`"
++rust = "fn(&mut Node<D>, u64, &[u8])"
++
++[[call]]
++on = "Node"
++name = "message"
++takes = ["the ID of another node", "bytes that this one gave back for `Send`"]
++returns = "nothing. Bytes that no node could have sent change nothing"
++example = "what node 1 sent to node 0"
++rust = "fn(&mut Node<D>, usize, &[u8])"
++
++[[call]]
++on = "Node"
++name = "work"
++takes = ["the time in milliseconds, from any start on, which never goes back"]
++returns = "all that has to go out, once everything that it promises is safe on the disk. It wants to be called soon after each `line` and `message`, and every 50 milliseconds anyway"
++errors = "Damaged, Io. The node has to end then"
++example = "after `put milk 2` a message for each of the others, and once one of two has said that it has it: the answer 17, `ok 1`"
++rust = "fn(&mut Node<D>, u64) -> Result<Vec<Out>, Error>"
++
++[[command]]
++say = "minikv <dir> node ID ADDR,ADDR,..."
++answer = "Runs the node with this place in the list, counted from 0, until somebody stops it. Prints nothing on stdout. Exit code 2 if it is typed wrong, 3 if there is trouble"
++example = "`minikv shop node 0 pc1:7000,pc2:7000,pc3:7000` on pc1, the same with `node 1` on pc2 and `node 2` on pc3"
++
++[[command]]
++say = "put K V"
++answer = "as a line to a node: `ok N` once the write is safe on the disks of more than half of the nodes, or `retry`"
++example = "`put milk 2` in a new group: `ok 1`"
++
++[[command]]
++say = "del K"
++answer = "as a line to a node: `ok N` in the same way, also if the key was missing, or `retry`"
++example = "`del milk`: `ok 2`"
++
++[[command]]
++say = "get K"
++answer = "as a line to a node: `value V`, or `none` if there is no such key, or `retry`"
++example = "`get milk`: `value 2`"
++
++[[command]]
++say = "any other line"
++answer = "`error`, a space and what is wrong"
++example = "`put milk`: `error there is no space behind the key`"
+diff --git a/human/contracts/store.md b/human/contracts/store.md
+index 2344505..195dec5 100644
+--- a/human/contracts/store.md
++++ b/human/contracts/store.md
+@@ -2,7 +2,7 @@
+ 
+ # Store
+ 
+-Page version 4. Part of the [contracts](CONTRACTS.md). Builds on nothing.
++Page version 5. Part of the [contracts](CONTRACTS.md). Builds on nothing.
+ 
+ ## 1. Goal
+ 
+@@ -163,6 +163,7 @@ classDiagram
+ ## 4. Constraints
+ 
+ * The folder holds two files: `minikv.data` with everything in it, and `minikv.txt`, which says in a sentence for people what this folder is. A third one, `minikv.new`, is there while `compact` runs or another command tidies, or is left over from one that was cut short. It never counts, and the next command that writes something takes it away. Other files in the folder are left alone.
++* All of this is about a folder that doesn't belong to a node. If there is a file `minikv.node` in it, it does, and [Nodes](nodes.md#n9) says what the commands do there.
+ * A new store appears in one step: `minikv.data` is made whole under the name `minikv.new`, and gets its real name once it is safe. Then comes `minikv.txt`, and only when that is safe too, the first `ok`. So if `minikv.txt` is there and `minikv.data` is not, then `minikv.data` was lost, and that is damage. If only `minikv.txt` is missing, the next write makes it again.
+ * `minikv.data` starts with two pages of 4096 bytes. Each says the number of the last write, where the data ends, and a checksum. They are written in turn, so a loss of power can spoil only one of them. After them comes one record behind the other. The checksum of a record covers the record and everything before it.
+ * A write waits for the disk twice: first the record, then the page that says that it counts. That is how a write that was cut short can be told from a damaged one.

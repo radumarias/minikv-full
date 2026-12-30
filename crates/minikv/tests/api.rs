@@ -5,6 +5,29 @@
 #![allow(dead_code, unused_imports, clippy::all)]
 #![cfg(not(loom))]
 
+mod nodes {
+    use minikv::nodes::{Node, Out, MAX_NODES};
+    use minikv::store::{Disk, Error};
+
+    const _: () = assert!(MAX_NODES == 7);
+    fn _out_can() {
+        fn needs<T: std::fmt::Debug>() {}
+        needs::<Out>();
+    }
+    fn _out_is_one_of(x: Out) {
+        match x {
+            Out::Send(x0, x1) => { let _: usize = x0; let _: Vec<u8> = x1; }
+            Out::Answer(x0, x1) => { let _: u64 = x0; let _: Vec<u8> = x1; }
+        }
+    }
+    fn _node_calls<D: Disk>() {
+        let _: fn(D, usize, usize, u64) -> Result<Node<D>, Error> = Node::<D>::open;
+        let _: fn(&mut Node<D>, u64, &[u8]) = Node::<D>::line;
+        let _: fn(&mut Node<D>, usize, &[u8]) = Node::<D>::message;
+        let _: fn(&mut Node<D>, u64) -> Result<Vec<Out>, Error> = Node::<D>::work;
+    }
+}
+
 mod store {
     use minikv::store::{Change, Disk, Error, Store, Write, MAX_KEY, MAX_SECONDS, MAX_VALUE};
 

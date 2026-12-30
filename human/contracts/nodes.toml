@@ -1,0 +1,92 @@
+# The models and calls of the nodes. `scripts/contracts.py write` makes the diagram and the tables of nodes.md from this file,
+# and a test that doesn't compile when the code differs. `rust` is for that test; people can skip it.
+part = "nodes"
+use = ["minikv::nodes::{Node, Out, MAX_NODES}", "minikv::store::{Disk, Error}"]
+
+[[const]]
+name = "MAX_NODES"
+value = "7"
+says = "The most nodes that a group can have. The fewest is 1."
+
+[[type]]
+name = "Node"
+generic = "D: Disk"
+says = "One node of a group, without its network and its clock. Whoever holds it brings it what came, and sends what it gives back."
+rust_fields = false
+field = [
+  { name = "writes", says = "the writes of the group, in their order, as far as this node has them" },
+  { name = "state", says = "what it promised to the others" },
+]
+uses = [
+  { name = "Out", says = "gives back" },
+  { name = "Disk", says = "keeps its files on" },
+]
+
+[[type]]
+name = "Out"
+kind = "enum"
+says = "Something that has to go out now."
+can = ["std::fmt::Debug"]
+variant = [
+  { name = "Send", rust = ["usize", "Vec<u8>"], says = "These bytes go to the node with this ID. They may get lost, come late, twice or in another order." },
+  { name = "Answer", rust = ["u64", "Vec<u8>"], says = "The answer to the line that was handed in with this number, without a line break." },
+]
+
+[[call]]
+on = "Node"
+name = "open"
+takes = ["a disk", "the ID of the node", "how many nodes the group has", "any number, from which everything comes that has to look random"]
+returns = "the node as its files say. An empty folder is a new node. The **Disk** is one that belongs to this node alone"
+errors = "Damaged, Io"
+example = "open an empty folder as node 0 of 3: a node that knows nothing yet"
+rust = "fn(D, usize, usize, u64) -> Result<Node<D>, Error>"
+
+[[call]]
+on = "Node"
+name = "line"
+takes = ["a number for this line", "the line of a client, without its line break"]
+returns = "nothing. A later `work` gives back exactly one answer with this number, unless the node ends before. Lines are carried out in the order in which they are handed in"
+example = "number 17, `put milk 2`"
+rust = "fn(&mut Node<D>, u64, &[u8])"
+
+[[call]]
+on = "Node"
+name = "message"
+takes = ["the ID of another node", "bytes that this one gave back for `Send`"]
+returns = "nothing. Bytes that no node could have sent change nothing"
+example = "what node 1 sent to node 0"
+rust = "fn(&mut Node<D>, usize, &[u8])"
+
+[[call]]
+on = "Node"
+name = "work"
+takes = ["the time in milliseconds, from any start on, which never goes back"]
+returns = "all that has to go out, once everything that it promises is safe on the disk. It wants to be called soon after each `line` and `message`, and every 50 milliseconds anyway"
+errors = "Damaged, Io. The node has to end then"
+example = "after `put milk 2` a message for each of the others, and once one of two has said that it has it: the answer 17, `ok 1`"
+rust = "fn(&mut Node<D>, u64) -> Result<Vec<Out>, Error>"
+
+[[command]]
+say = "minikv <dir> node ID ADDR,ADDR,..."
+answer = "Runs the node with this place in the list, counted from 0, until somebody stops it. Prints nothing on stdout. Exit code 2 if it is typed wrong, 3 if there is trouble"
+example = "`minikv shop node 0 pc1:7000,pc2:7000,pc3:7000` on pc1, the same with `node 1` on pc2 and `node 2` on pc3"
+
+[[command]]
+say = "put K V"
+answer = "as a line to a node: `ok N` once the write is safe on the disks of more than half of the nodes, or `retry`"
+example = "`put milk 2` in a new group: `ok 1`"
+
+[[command]]
+say = "del K"
+answer = "as a line to a node: `ok N` in the same way, also if the key was missing, or `retry`"
+example = "`del milk`: `ok 2`"
+
+[[command]]
+say = "get K"
+answer = "as a line to a node: `value V`, or `none` if there is no such key, or `retry`"
+example = "`get milk`: `value 2`"
+
+[[command]]
+say = "any other line"
+answer = "`error`, a space and what is wrong"
+example = "`put milk`: `error there is no space behind the key`"

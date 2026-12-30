@@ -1,0 +1,382 @@
+//! What comes in: the lines of clients, and the messages of other nodes. Each client has two threads, one that reads its lines and
+//! one that writes the answers in the order of the lines. So a client that is slow holds up nobody else.
+
+use crate::lines::LONGEST;
+use crate::network::{Event, Shared, HELLO};
+use crate::store::MAX_VALUE;
+use std::collections::BTreeMap;
+use std::io::{self, BufRead, BufReader, BufWriter, Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+/// A node has at most so many clients.
+const SEATS: usize = 500;
+/// Nobody loses the seat who was quiet for less than that.
+const QUIET: Duration = Duration::from_secs(10);
+/// Lines and answers of one client that wait here may take about so many bytes together.
+const ROOM: usize = 1_100_000;
+/// Nobody knows how long the value for a `get` will be, so it takes that much until the answer is there.
+const VALUE: usize = MAX_VALUE;
+/// If all seats are taken, a new connection has to say something in that time, so that it is clear whether it is a node.
+const SILENT: Duration = Duration::from_secs(1);
+/// Nodes send no longer messages.
+const MESSAGE: usize = 16 << 20;
+const STACK: usize = 256 << 10;
+
+fn get<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The connection of a client.
+struct Client {
+    stream: TcpStream,
+    state: Mutex<State>,
+    changed: Condvar,
+}
+
+struct State {
+    /// The bytes of all lines and answers that wait, more or less.
+    used: usize,
+    closed: bool,
+    /// When it said something last, or got an answer. Milliseconds would be too rough: many clients do that in the same one.
+    active: Instant,
+}
+
+impl State {
+    fn new() -> Self {
+        State { used: 0, closed: false, active: Instant::now() }
+    }
+
+    /// Since when it is quiet, if that is long enough for it to lose the seat.
+    // rule: N8 v1
+    fn quiet_since(&self, now: Instant) -> Option<Instant> {
+        (self.used == 0 && now.saturating_duration_since(self.active) >= QUIET).then_some(self.active)
+    }
+}
+
+impl Client {
+    /// Waits until there is room for a line. False if the connection is closed.
+    // rule: N8 v1
+    fn enter(&self, bytes: usize) -> bool {
+        let mut state = get(&self.state);
+        while !state.closed && state.used > 0 && state.used + bytes > ROOM {
+            state = self.changed.wait(state).unwrap_or_else(|e| e.into_inner());
+        }
+        state.used += bytes;
+        !state.closed
+    }
+
+    /// Instead of a line its answer waits now.
+    // rule: N8 v1
+    fn is_answered(&self, line: usize, answer: usize) {
+        let mut state = get(&self.state);
+        state.used = state.used - line + answer;
+        self.changed.notify_all();
+    }
+
+    fn leave(&self, bytes: usize) {
+        let mut state = get(&self.state);
+        state.used -= bytes;
+        state.active = Instant::now();
+        self.changed.notify_all();
+    }
+
+    fn is_active(&self) {
+        get(&self.state).active = Instant::now();
+    }
+
+    fn close(&self) {
+        get(&self.state).closed = true;
+        self.changed.notify_all();
+        let _ = self.stream.shutdown(Shutdown::Both);
+    }
+}
+
+/// Where the answer to one line goes.
+pub(crate) struct Answers {
+    client: Arc<Client>,
+    to: Sender<Answer>,
+    place: u64,
+    /// How much room the line takes.
+    bytes: usize,
+}
+
+enum Answer {
+    /// The answer to the line with this place.
+    To(u64, Vec<u8>),
+    /// There were so many lines, and no more will come.
+    Last(u64),
+}
+
+impl Answers {
+    pub(crate) fn send(self, text: Vec<u8>) {
+        self.client.is_answered(self.bytes, room_for(&text));
+        // If the client is gone, nobody wants it.
+        let _ = self.to.send(Answer::To(self.place, text));
+    }
+}
+
+/// How much room something takes that waits.
+fn room_for(bytes: &[u8]) -> usize {
+    bytes.len() + 100
+}
+
+/// A line without its line feed.
+#[derive(Debug, PartialEq)]
+enum Line {
+    Whole(Vec<u8>),
+    TooLong,
+}
+
+/// The next line, or nothing if there is no whole one any more. What is too long to be right isn't kept.
+// rule: N4 v1, N8 v1
+fn next_line(input: &mut impl BufRead, mut on_bytes: impl FnMut()) -> io::Result<Option<Line>> {
+    let mut line = vec![];
+    let mut too_long = false;
+    loop {
+        let bytes = match input.fill_buf() {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            other => other?,
+        };
+        if bytes.is_empty() {
+            return Ok(None);
+        }
+        on_bytes();
+        let end = bytes.iter().position(|b| *b == b'\n');
+        let part = &bytes[..end.unwrap_or(bytes.len())];
+        too_long |= line.len() + part.len() > LONGEST;
+        if too_long {
+            line = vec![];
+        } else {
+            line.extend(part);
+        }
+        let used = part.len() + usize::from(end.is_some());
+        input.consume(used);
+        if end.is_some() {
+            return Ok(Some(if too_long { Line::TooLong } else { Line::Whole(line) }));
+        }
+    }
+}
+
+/// Lets everybody in for whom there is room.
+pub(crate) struct Doors {
+    shared: Arc<Shared>,
+    events: Sender<Event>,
+    clients: Mutex<Vec<Arc<Client>>>,
+    /// The connection over which each node sends. A new one takes the place of an old one.
+    nodes: Mutex<BTreeMap<usize, Arc<Client>>>,
+}
+
+impl Doors {
+    pub(crate) fn new(shared: Arc<Shared>, events: Sender<Event>) -> Self {
+        Doors { shared, events, clients: Mutex::default(), nodes: Mutex::default() }
+    }
+
+    // rule: N8 v1
+    pub(crate) fn let_in(self: Arc<Self>, door: &TcpListener) {
+        loop {
+            let Ok((stream, _)) = door.accept() else {
+                // There may be too many open files. That passes.
+                std::thread::sleep(Duration::from_millis(50));
+                continue;
+            };
+            let client = Arc::new(Client { stream, state: Mutex::new(State::new()), changed: Condvar::new() });
+            let doors = self.clone();
+            // Without a thread for it, the connection is closed.
+            let _ = std::thread::Builder::new().stack_size(STACK).spawn(move || {
+                let _ = doors.welcome(&client);
+                client.close();
+                doors.stand_up(&client);
+            });
+        }
+    }
+
+    /// The first line says whether it is a node or a client.
+    // rule: N8 v1, N12 v1
+    fn welcome(&self, client: &Arc<Client>) -> io::Result<()> {
+        client.stream.set_nodelay(true)?;
+        let mut input = BufReader::with_capacity(1 << 16, &client.stream);
+        if !self.sit_down(client, false) && !self.squeeze_in(client, &mut input)? {
+            return Ok(());
+        }
+        let first = next_line(&mut input, || client.is_active())?;
+        if let Some(from) = self.who_is_it(first.as_ref()) {
+            client.stream.set_read_timeout(None)?;
+            self.stand_up(client);
+            return self.listen_to_node(from, client, &mut input);
+        }
+        let sits = get(&self.clients).iter().any(|c| Arc::ptr_eq(c, client));
+        if sits { self.listen_to_client(first, client, &mut input) } else { Ok(()) }
+    }
+
+    /// When all seats are taken. Another node comes in all the same, and nobody has to go for it. False if there is no room.
+    // rule: N8 v1
+    fn squeeze_in(&self, client: &Arc<Client>, input: &mut impl BufRead) -> io::Result<bool> {
+        client.stream.set_read_timeout(Some(SILENT))?;
+        // Somebody who says nothing yet is a client.
+        let bytes = input.fill_buf().unwrap_or_default();
+        if !bytes.is_empty() && bytes.iter().zip(HELLO.as_bytes()).all(|(a, b)| a == b) {
+            return Ok(true);
+        }
+        client.stream.set_read_timeout(None)?;
+        Ok(self.sit_down(client, true))
+    }
+
+    /// The ID of the node that says this, if it has the same list and isn't this one.
+    // rule: N12 v1
+    fn who_is_it(&self, first: Option<&Line>) -> Option<usize> {
+        let Some(Line::Whole(line)) = first else { return None };
+        if !line.starts_with(HELLO.as_bytes()) {
+            return None;
+        }
+        let mut others = (0..self.shared.list.len()).filter(|n| *n != self.shared.id);
+        let from = others.find(|n| *line == self.shared.hello(*n).into_bytes());
+        if from.is_none() {
+            self.shared.say("a node with another list tried to connect to this one, so they don't work together".into());
+        }
+        from
+    }
+
+    /// If all seats are taken and `may_push` says so, the client that was quiet for the longest time has to go. False if there is no
+    /// seat all the same.
+    // rule: N8 v1
+    fn sit_down(&self, client: &Arc<Client>, may_push: bool) -> bool {
+        let mut clients = get(&self.clients);
+        if clients.len() >= SEATS {
+            if !may_push {
+                return false;
+            }
+            let now = Instant::now();
+            let quiet = (0..clients.len()).filter_map(|n| get(&clients[n].state).quiet_since(now).map(|at| (at, n))).min();
+            let Some((_, n)) = quiet else { return false };
+            clients.swap_remove(n).close();
+        }
+        clients.push(client.clone());
+        true
+    }
+
+    fn stand_up(&self, client: &Arc<Client>) {
+        get(&self.clients).retain(|c| !Arc::ptr_eq(c, client));
+    }
+
+    fn listen_to_node(&self, from: usize, node: &Arc<Client>, input: &mut impl BufRead) -> io::Result<()> {
+        if let Some(old) = get(&self.nodes).insert(from, node.clone()) {
+            old.close();
+        }
+        (&node.stream).write_all(b"ok\n")?;
+        loop {
+            let mut len = [0; 4];
+            input.read_exact(&mut len)?;
+            let len = u32::from_le_bytes(len) as usize;
+            if len > MESSAGE {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            let mut bytes = Vec::new();
+            input.take(len as u64).read_to_end(&mut bytes)?;
+            self.shared.hears(from);
+            if self.events.send(Event::Message(from, bytes)).is_err() {
+                return Ok(());
+            }
+        }
+    }
+
+    // rule: N4 v1, N8 v1
+    fn listen_to_client(&self, first: Option<Line>, client: &Arc<Client>, input: &mut impl BufRead) -> io::Result<()> {
+        let (to, answers) = channel();
+        let writer = {
+            let client = client.clone();
+            std::thread::Builder::new().stack_size(STACK).spawn(move || {
+                let _ = write_answers(&client, &answers);
+                client.close();
+            })?
+        };
+        let (mut next, mut place) = (first, 0);
+        while let Some(line) = next {
+            let bytes = match &line {
+                Line::Whole(line) if line.starts_with(b"get ") => VALUE,
+                Line::Whole(line) => room_for(line),
+                Line::TooLong => room_for(b""),
+            };
+            if !client.enter(bytes) {
+                break;
+            }
+            let answers = Answers { client: client.clone(), to: to.clone(), place, bytes };
+            place += 1;
+            match line {
+                Line::Whole(line) => drop(self.events.send(Event::Line(line, answers))),
+                Line::TooLong => answers.send(b"error the line is too long".to_vec()),
+            }
+            // If the connection breaks, what came before is still carried out.
+            next = next_line(input, || client.is_active()).unwrap_or(None);
+        }
+        let _ = to.send(Answer::Last(place));
+        drop(to);
+        let _ = writer.join();
+        Ok(())
+    }
+}
+
+/// Writes the answers in the order of the lines, until the last one.
+// rule: N4 v1
+fn write_answers(client: &Client, answers: &Receiver<Answer>) -> io::Result<()> {
+    let mut out = BufWriter::with_capacity(1 << 16, &client.stream);
+    let (mut next, mut last) = (0, u64::MAX);
+    let mut early = BTreeMap::new();
+    while next < last {
+        let answer = match answers.try_recv() {
+            Ok(answer) => answer,
+            Err(_) => {
+                out.flush()?;
+                match answers.recv() {
+                    Ok(answer) => answer,
+                    Err(_) => break,
+                }
+            }
+        };
+        match answer {
+            Answer::To(place, text) => drop(early.insert(place, text)),
+            Answer::Last(lines) => last = lines,
+        }
+        while let Some(text) = early.remove(&next) {
+            out.write_all(&text)?;
+            out.write_all(b"\n")?;
+            next += 1;
+            client.leave(room_for(&text));
+        }
+    }
+    out.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // rule: N8 v1
+    #[test]
+    fn who_is_quiet_long_enough() {
+        let start = Instant::now();
+        let state = |used, active| State { used, closed: false, active };
+        assert_eq!(state(0, start).quiet_since(start + QUIET), Some(start));
+        assert_eq!(state(1, start).quiet_since(start + QUIET), None, "it waits for an answer");
+        let later = start + Duration::from_nanos(1);
+        assert_eq!(state(0, later).quiet_since(start + QUIET), None);
+        assert!(state(0, start).quiet_since(later + QUIET) < state(0, later).quiet_since(later + QUIET), "one is quiet for longer");
+    }
+
+    // rule: N4 v1, N8 v1
+    #[test]
+    fn lines_that_are_too_long_are_not_kept() {
+        let long = vec![b'x'; LONGEST];
+        let text = [b"a\n\n", &long[..], b"\n", &long, b"x\nb\nrest"].concat();
+        let mut input = BufReader::with_capacity(1000, &text[..]);
+        let mut next = || next_line(&mut input, || {}).unwrap();
+        assert_eq!(next(), Some(Line::Whole(b"a".to_vec())));
+        assert_eq!(next(), Some(Line::Whole(vec![])));
+        assert_eq!(next(), Some(Line::Whole(long.clone())));
+        assert_eq!(next(), Some(Line::TooLong));
+        assert_eq!(next(), Some(Line::Whole(b"b".to_vec())));
+        assert_eq!(next(), None, "a last line without a line feed isn't whole");
+    }
+}

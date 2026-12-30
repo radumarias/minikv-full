@@ -46,10 +46,30 @@ pub(crate) fn read<D: Disk>(disk: &D, name: &str, at: u64, len: usize) -> io::Re
 // rule: S11 v1
 pub(crate) fn value_at<D: Disk>(disk: &D, place: Place) -> Result<Vec<u8>, Error> {
     let mut record = read(disk, DATA, place.at, place.len)?;
+    let len = checked_value(place, &record)?.len();
+    Ok(record.split_off(record.len() - len))
+}
+
+// rule: S11 v1
+fn checked_value(place: Place, record: &[u8]) -> Result<&[u8], Error> {
     let head = record.get(..HEAD).and_then(Head::from_bytes);
-    match head.filter(|h| h.len() == record.len() && place.len == record.len() && h.fits(place.before, &record)) {
-        Some(head) => Ok(record.split_off(record.len() - head.value(&record).len())),
+    match head.filter(|h| h.len() == record.len() && place.len == record.len() && h.fits(place.before, record)) {
+        Some(head) => Ok(head.value(record)),
         None => Err(damaged(&format!("changed while it was read, at byte {}", place.at))),
+    }
+}
+
+/// The same as `value_at` for many records, which is faster if they stand one behind the other.
+pub(crate) struct Values<'a, D: Disk>(Window<'a, D>);
+
+impl<'a, D: Disk> Values<'a, D> {
+    pub(crate) fn new(disk: &'a D) -> Self {
+        Values(Window { disk, at: 0, bytes: vec![] })
+    }
+
+    // rule: S11 v1
+    pub(crate) fn at(&mut self, place: Place) -> Result<&[u8], Error> {
+        checked_value(place, self.0.show(place.at, place.len)?.unwrap_or_default())
     }
 }
 
