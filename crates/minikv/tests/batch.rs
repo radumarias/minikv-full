@@ -213,6 +213,11 @@ fn a_batch_that_never_ends_is_refused() {
     let line = r#"yes 'put a 1' | "$0" "$1" batch"#;
     let out = std::process::Command::new("sh").args(["-c", line, EXE]).arg(&missing).output().unwrap();
     assert_eq!(answer(out), (vec![], 2));
+    // Zeros in front of the SECONDS that never end are one line, and it can't fill the memory either.
+    let line = r#"{ printf 'put a 1\nput a 1 ttl '; tr '\0' 0 </dev/zero; } | "$0" "$1" batch"#;
+    let out = std::process::Command::new("sh").args(["-c", line, EXE]).arg(&missing).output().unwrap();
+    assert!(String::from_utf8_lossy(&out.stderr).contains("line 2 "));
+    assert_eq!(answer(out), (vec![], 2));
     // A folder can't be read as stdin. That is trouble, and nothing was carried out.
     let mut child = command(&missing, &[b"batch"]);
     let out = child.stdin(std::fs::File::open(dir.path()).unwrap()).output().unwrap();

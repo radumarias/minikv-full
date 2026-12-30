@@ -317,6 +317,19 @@ fn the_longest_lines_with_a_time() {
     assert_eq!(load(dir.path(), &line(1_000_000, " ttl 60s")), (vec![], 2));
 }
 
+/// A line that is twice as long takes twice as long, and not four times.
+// rule: S5 v2, S7 v2, S17 v1
+#[test]
+fn a_time_with_very_many_zeros() {
+    let dir = tempdir().unwrap();
+    let text = format!("put a 1 ttl {}900\n", "0".repeat(60_000_000));
+    let start = Instant::now();
+    assert_eq!(load(dir.path(), text.as_bytes()), (oks(1..2), 0));
+    assert_eq!(batch(dir.path(), text.as_bytes()), (oks(2..3), 0));
+    assert!(start.elapsed() < Duration::from_secs(20), "{:?}", start.elapsed());
+    assert_eq!(say(dir.path(), "get a").0, "1\n");
+}
+
 // rule: S7 v2
 #[test]
 fn a_time_that_is_typed_wrong() {
