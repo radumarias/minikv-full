@@ -119,7 +119,7 @@ impl<D: Disk> Node<D> {
     }
 
     /// Makes the files if this node is new, so that everybody sees that the folder belongs to a node.
-    // rule: N9 v4
+    // rule: N9 v5
     pub(crate) fn settle(&mut self) -> Result<(), Error> {
         self.journal.save(false)
     }
@@ -201,7 +201,7 @@ impl<D: Disk> Node<D> {
 
     /// Saves what the others are told next. As long as a node that comes back may still find that the others have another history,
     /// it leaves its files alone if it can.
-    // rule: N1 v2, N7 v1, N9 v4
+    // rule: N1 v2, N7 v1, N9 v5
     fn save(&mut self) -> Result<(), Error> {
         if self.role == Role::Leads && self.count() == 1 {
             // What is safe here is decided, too.
