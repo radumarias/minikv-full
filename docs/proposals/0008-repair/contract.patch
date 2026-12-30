@@ -1,17 +1,25 @@
 diff --git a/crates/minikv/tests/api.rs b/crates/minikv/tests/api.rs
-index 9435a79..1e58f4e 100644
+index 9435a79..cb27594 100644
 --- a/crates/minikv/tests/api.rs
 +++ b/crates/minikv/tests/api.rs
 @@ -59,6 +59,7 @@ mod store {
      }
      fn _store_calls<D: Disk>() {
          let _: fn(D) -> Result<Store<D>, Error> = Store::<D>::open;
-+        let _: fn(D) -> Result<Store<D>, Error> = Store::<D>::repair;
++        let _: fn(D) -> Result<(Store<D>, Option<String>), Error> = Store::<D>::repair;
          let _: fn(&Store<D>) -> u64 = Store::<D>::number;
          let _: fn(&Store<D>, &[u8]) -> Result<Option<Vec<u8>>, Error> = Store::<D>::get;
          let _: fn(&Store<D>) -> Vec<Vec<u8>> = Store::<D>::keys;
+@@ -76,6 +77,7 @@ mod store {
+         let _: fn(&mut T, &str, u64) -> std::io::Result<()> = T::cut;
+         let _: fn(&mut T, &str) -> std::io::Result<()> = T::sync;
+         let _: fn(&mut T, &str, &str) -> std::io::Result<()> = T::rename;
++        let _: fn(&mut T, &str, &str) -> std::io::Result<()> = T::link;
+         let _: fn(&mut T, &str) -> std::io::Result<()> = T::remove;
+         let _: fn(&mut T) -> std::io::Result<()> = T::sync_folder;
+         let _: fn(&T) -> u64 = T::now;
 diff --git a/docs/RULES.md b/docs/RULES.md
-index a9e01bc..f0d134c 100644
+index a9e01bc..c29a27b 100644
 --- a/docs/RULES.md
 +++ b/docs/RULES.md
 @@ -13,15 +13,15 @@ as their own comments say. A hidden test shows up only as "yes", so that the age
@@ -40,7 +48,8 @@ index a9e01bc..f0d134c 100644
 -| [S18](../human/contracts/store.md#s18) The files stay small by themselves | 1 | [bytes_with](../crates/minikv/src/index.rs)<br>[add](../crates/minikv/src/store.rs)<br>[tidy_with](../crates/minikv/src/store.rs)<br>[take_away_what_is_left_over](../crates/minikv/src/store.rs) | [stories_of_large_values](../crates/minikv/tests/simulated.rs)<br>[swaps_keep_the_files_small](../crates/minikv/tests/swap.rs)<br>[the_same_megabyte_again_and_again](../crates/minikv/tests/tidy.rs)<br>[what_is_deleted_or_has_ended_takes_no_room](../crates/minikv/tests/tidy.rs)<br>[a_very_large_batch_with_the_same_key](../crates/minikv/tests/tidy.rs)<br>[whoever_is_killed_while_it_tidies_does_not_make_it_grow](../crates/minikv/tests/tidy.rs)<br>[a_failure_is_forgotten_once_the_file_is_small](../crates/minikv/tests/tidy.rs)<br>[a_load_that_goes_on_after_a_failure](../crates/minikv/tests/tidy.rs)<br>[a_big_store_of_an_earlier_version](../crates/minikv/tests/tidy.rs)<br>[all_day_long](../crates/minikv/tests/tidy.rs)<br>[killed_at_any_moment](../crates/minikv/tests/tidy.rs)<br>[a_hundred_thousand_keys_that_are_tidied](../crates/minikv/tests/tidy.rs) | [story_of_large_values](../crates/testkit/src/story.rs) | yes |
 +| [S18](../human/contracts/store.md#s18) The files stay small by themselves | 2 | [bytes_with](../crates/minikv/src/index.rs)<br>[add](../crates/minikv/src/store.rs)<br>[tidy_with](../crates/minikv/src/store.rs)<br>[take_away_what_is_left_over](../crates/minikv/src/store.rs) | [stories_of_large_values](../crates/minikv/tests/simulated.rs)<br>[swaps_keep_the_files_small](../crates/minikv/tests/swap.rs)<br>[the_same_megabyte_again_and_again](../crates/minikv/tests/tidy.rs)<br>[what_is_deleted_or_has_ended_takes_no_room](../crates/minikv/tests/tidy.rs)<br>[a_very_large_batch_with_the_same_key](../crates/minikv/tests/tidy.rs)<br>[whoever_is_killed_while_it_tidies_does_not_make_it_grow](../crates/minikv/tests/tidy.rs)<br>[a_failure_is_forgotten_once_the_file_is_small](../crates/minikv/tests/tidy.rs)<br>[a_load_that_goes_on_after_a_failure](../crates/minikv/tests/tidy.rs)<br>[a_big_store_of_an_earlier_version](../crates/minikv/tests/tidy.rs)<br>[all_day_long](../crates/minikv/tests/tidy.rs)<br>[killed_at_any_moment](../crates/minikv/tests/tidy.rs)<br>[a_hundred_thousand_keys_that_are_tidied](../crates/minikv/tests/tidy.rs) | [story_of_large_values](../crates/testkit/src/story.rs) | yes |
  | [S19](../human/contracts/store.md#s19) Nobody notices the tidying | 1 | [tidy_with](../crates/minikv/src/store.rs)<br>[replace](../crates/minikv/src/store.rs) | [stories_of_large_values](../crates/minikv/tests/simulated.rs)<br>[every_kind_of_trouble_while_it_tidies](../crates/minikv/tests/tidy.rs)<br>[whoever_is_killed_while_it_tidies_does_not_make_it_grow](../crates/minikv/tests/tidy.rs)<br>[no_room_for_another_file](../crates/minikv/tests/tidy.rs)<br>[a_failure_is_forgotten_once_the_file_is_small](../crates/minikv/tests/tidy.rs)<br>[a_load_that_goes_on_after_a_failure](../crates/minikv/tests/tidy.rs)<br>[damage_that_the_tidying_finds](../crates/minikv/tests/tidy.rs)<br>[a_big_store_of_an_earlier_version](../crates/minikv/tests/tidy.rs)<br>[all_day_long](../crates/minikv/tests/tidy.rs)<br>[a_new_file_that_can_not_be_made](../crates/minikv/tests/tidy.rs)<br>[a_load_that_finds_damage_while_it_tidies](../crates/minikv/tests/tidy.rs)<br>[killed_at_any_moment](../crates/minikv/tests/tidy.rs) | [story_of_large_values](../crates/testkit/src/story.rs) | yes |
- | [S13](../human/contracts/store.md#s13) Nothing else is printed | 1 | [understand](../crates/minikv/src/commands.rs)<br>[main](../crates/minikv/src/lib.rs) | [the_example_with_the_customer](../crates/minikv/tests/batch.rs)<br>[the_example_of_the_user](../crates/minikv/tests/commands.rs)<br>[typed_wrong_changes_nothing](../crates/minikv/tests/commands.rs)<br>[loads_gets_and_scans](../crates/minikv/tests/like_reference.rs)<br>[all_day_long](../crates/minikv/tests/tidy.rs)<br>[answers_that_nobody_can_get](../crates/minikv/tests/trouble.rs) |  | yes |
+-| [S13](../human/contracts/store.md#s13) Nothing else is printed | 1 | [understand](../crates/minikv/src/commands.rs)<br>[main](../crates/minikv/src/lib.rs) | [the_example_with_the_customer](../crates/minikv/tests/batch.rs)<br>[the_example_of_the_user](../crates/minikv/tests/commands.rs)<br>[typed_wrong_changes_nothing](../crates/minikv/tests/commands.rs)<br>[loads_gets_and_scans](../crates/minikv/tests/like_reference.rs)<br>[all_day_long](../crates/minikv/tests/tidy.rs)<br>[answers_that_nobody_can_get](../crates/minikv/tests/trouble.rs) |  | yes |
++| [S13](../human/contracts/store.md#s13) Nothing else is printed | 2 | [understand](../crates/minikv/src/commands.rs)<br>[main](../crates/minikv/src/lib.rs) | [the_example_with_the_customer](../crates/minikv/tests/batch.rs)<br>[the_example_of_the_user](../crates/minikv/tests/commands.rs)<br>[typed_wrong_changes_nothing](../crates/minikv/tests/commands.rs)<br>[loads_gets_and_scans](../crates/minikv/tests/like_reference.rs)<br>[all_day_long](../crates/minikv/tests/tidy.rs)<br>[answers_that_nobody_can_get](../crates/minikv/tests/trouble.rs) |  | yes |
  | [S14](../human/contracts/store.md#s14) A key can end by itself | 1 | [forget_ended](../crates/minikv/src/index.rs)<br>[end](../crates/minikv/src/layout.rs)<br>[add_record](../crates/minikv/src/layout.rs)<br>[timed](../crates/minikv/src/store.rs)<br>[end_after](../crates/minikv/src/store.rs)<br>[look_at_the_clock](../crates/minikv/src/store.rs)<br>[add_timed](../crates/minikv/src/store.rs)<br>[swap](../crates/minikv/src/store.rs) | [a_key_is_there_until_its_time_is_over](../crates/minikv/tests/ends.rs)<br>[only_the_last_write_says_when_a_key_ends](../crates/minikv/tests/ends.rs)<br>[compact_keeps_the_end_and_drops_what_has_ended](../crates/minikv/tests/ends.rs)<br>[a_store_goes_by_the_moment_at_which_it_last_looked](../crates/minikv/tests/ends.rs)<br>[a_clock_that_somebody_sets](../crates/minikv/tests/ends.rs)<br>[the_time_is_as_safe_as_the_value](../crates/minikv/tests/ends.rs)<br>[the_example_with_the_session](../crates/minikv/tests/ends.rs)<br>[a_scan_that_is_read_slowly_goes_by_one_moment](../crates/minikv/tests/ends.rs)<br>[calls](../crates/minikv/tests/like_reference.rs)<br>[a_short_life](../crates/minikv/tests/small.rs)<br>[the_time_of_a_value](../crates/minikv/tests/swap.rs)<br>[a_swap_ends_the_time](../crates/minikv/tests/swap.rs)<br>[fuzz_target](../fuzz/fuzz_targets/calls.rs) | [story](../crates/testkit/src/story.rs) | yes |
 -| [S15](../human/contracts/store.md#s15) What was stored before stays | 3 | [add_record](../crates/minikv/src/layout.rs) | [a_store_of_a_first_version_that_was_killed](../crates/minikv/tests/batch.rs)<br>[a_batch_with_one_line_leaves_the_same_as_a_put](../crates/minikv/tests/batch.rs)<br>[a_store_of_the_version_before](../crates/minikv/tests/ends.rs)<br>[without_a_time_the_files_are_the_same_as_before](../crates/minikv/tests/ends.rs)<br>[a_big_store_of_an_earlier_version](../crates/minikv/tests/tidy.rs) |  | yes |
 +| [S15](../human/contracts/store.md#s15) What was stored before stays | 4 | [add_record](../crates/minikv/src/layout.rs) | [a_store_of_a_first_version_that_was_killed](../crates/minikv/tests/batch.rs)<br>[a_batch_with_one_line_leaves_the_same_as_a_put](../crates/minikv/tests/batch.rs)<br>[a_store_of_the_version_before](../crates/minikv/tests/ends.rs)<br>[without_a_time_the_files_are_the_same_as_before](../crates/minikv/tests/ends.rs)<br>[a_big_store_of_an_earlier_version](../crates/minikv/tests/tidy.rs) |  | yes |
@@ -52,6 +61,69 @@ index a9e01bc..f0d134c 100644
 +| [S22](../human/contracts/store.md#s22) Repair destroys nothing | 1 |  |  |  |  |
 +| [S11](../human/contracts/store.md#s11) Damage is told | 2 | [is_the_known_one_and_goes_on](../crates/minikv/src/checksum.rs)<br>[from_bytes](../crates/minikv/src/layout.rs)<br>[fits](../crates/minikv/src/layout.rs)<br>[value_at](../crates/minikv/src/reading.rs)<br>[checked_value](../crates/minikv/src/reading.rs)<br>[at](../crates/minikv/src/reading.rs)<br>[read](../crates/minikv/src/reading.rs)<br>[read_rest](../crates/minikv/src/reading.rs)<br>[write_note](../crates/minikv/src/store.rs) | [every_byte_that_changes](../crates/minikv/tests/damage.rs)<br>[every_length_that_is_too_short_and_a_lost_file](../crates/minikv/tests/damage.rs)<br>[the_small_files_can_not_mislead](../crates/minikv/tests/damage.rs)<br>[damage_that_comes_after_the_first_look](../crates/minikv/tests/damage.rs)<br>[several_blows_at_once](../crates/minikv/tests/damage.rs)<br>[a_short_life](../crates/minikv/tests/small.rs)<br>[a_damaged_store_says_neither](../crates/minikv/tests/swap.rs)<br>[damage_that_the_tidying_finds](../crates/minikv/tests/tidy.rs)<br>[a_load_that_finds_damage_while_it_tidies](../crates/minikv/tests/tidy.rs)<br>[a_damaged_file_stops_every_command](../crates/minikv/tests/trouble.rs)<br>[fuzz_target](../fuzz/fuzz_targets/damage.rs) |  | yes |
  | [S12](../human/contracts/store.md#s12) A disk that fails is told | 2 | [or_never_again](../crates/minikv/src/store.rs)<br>[settle](../crates/minikv/src/store.rs)<br>[make_small](../crates/minikv/src/store.rs)<br>[replace](../crates/minikv/src/store.rs) | [all_or_none_after_every_kind_of_trouble](../crates/minikv/tests/batch.rs)<br>[a_batch_that_does_not_fit](../crates/minikv/tests/batch.rs)<br>[after_an_error_only_looking_goes_on](../crates/minikv/tests/calls.rs)<br>[an_error_at_every_point](../crates/minikv/tests/simulated.rs)<br>[stories_of_many_blows](../crates/minikv/tests/simulated.rs)<br>[limits_and_errors_of_the_call](../crates/minikv/tests/swap.rs)<br>[trouble_at_every_call](../crates/minikv/tests/swap.rs)<br>[every_kind_of_trouble_while_it_tidies](../crates/minikv/tests/tidy.rs)<br>[no_room_for_another_file](../crates/minikv/tests/tidy.rs)<br>[a_new_file_that_can_not_be_made](../crates/minikv/tests/tidy.rs)<br>[a_disk_without_room](../crates/minikv/tests/trouble.rs)<br>[answers_that_nobody_can_get](../crates/minikv/tests/trouble.rs) | [story](../crates/testkit/src/story.rs) | yes |
+diff --git a/human/changes/0008-repair.md b/human/changes/0008-repair.md
+new file mode 100644
+index 0000000..8f7f8eb
+--- /dev/null
++++ b/human/changes/0008-repair.md
+@@ -0,0 +1,57 @@
++> **HUMAN PART, AI-SIMULATED.** An AI plays the person here. The agent that proposed the contract put this page together from the person's written answers.
++
++# 8. Repair
++
++The contract: [Store](../contracts/store.md), S21 and S22, version 2 of S3, S11, S13 and S18, version 3 of S1, and version 4 of S15, and [Nodes](../contracts/nodes.md), version 3 of N9. The issue: [0008-repair](../../issues/0008-repair.md). What a page like this has to hold comes from [the start](../sources/README.md#start).
++
++## The brief
++
++> When a store is damaged, every command refuses to work, and I'm stuck. I want `minikv <dir> repair`. It keeps every write up to the first one that can't be read any more, and after that the store works again. It prints `ok N`, where N is the last write that it kept. It must never destroy anything: the damaged files stay in the folder, under other names. On a store that is fine it changes nothing and prints `ok` with the last number too. For example, ten writes, and then the seventh gets damaged on the disk: `repair` prints `ok 6`, and `get` and `put` work again.
++
++[INTERFACE.md](../../INTERFACE.md) came with the brief and says how it is used.
++
++## The guesses and the answers
++
++| Guess of the agent | What the person said |
++|---|---|
++| 1. New files begin with 43 bytes that the first version wouldn't have written. Every earlier version can still go on with them | "Fine: any format is good, as long as my old stores simply work without a step by hand. The old program needn't be able to read them afterwards, so the older tests may ask only whether an earlier version can go on." |
++| 2. Stores that are there today get less from it until their next `compact`, and exit code 3 more often | "Fine. Exit code 3 is better than a guess." |
++| 3. Everything after the first damaged write goes, also what could still be read | "Yes: when something in the middle can't be read, I'd rather have the good writes before it than guesses about those behind it." |
++| 4. Nobody tells that writes were lost | **Corrected:** "On stdout only `ok 6`, but a line on stderr that says what was lost is nice, also with exit code 0. Please do that." |
++| 5. It needs room for two more files as big as the damaged one | **Corrected:** "It may need as much free room as the data, but not twice as much. If there isn't enough: 3, and all as before." |
++| 6. The files that were put aside stay until the person deletes them, and don't count in the promised size | "Yes. I delete them myself, no other command touches them, a second repair never overwrites what the first one put away, and they don't count as my store." |
++| 7. If the first write of all is damaged, it is `ok 0` | "Yes, `ok 0` and an empty store that works." |
++| 8. In a folder that isn't there or is empty it prints `ok 0` | **Corrected:** "No: exit code 3, for no folder and for a folder without a store, and make nothing." |
++| 9. If only the two pages are damaged, no write is lost | "Yes: if all writes are there, keep them all." |
++| 10. A write that never got its `ok` can be kept, if it is there whole | "Yes, that's fine, if it is whole. But one that had its `ok` must never vanish without a word." |
++| 11. It isn't for the folder of a node | "Yes: refuse with 3, and I start that node with an empty folder." |
++
++## The clashes and the answers
++
++Another agent checked the proposal. The agent that proposed it got only the answers, so the left column says which place it took them to be about.
++
++| Where | What the person said | What it became |
++|---|---|---|
++| 1. S14 says that an older value doesn't come back | "(a). The store is exactly as it was right after write N, so `a` may be `1` again. Only `repair` can bring an older value back." | S21, and the constraint about the clock |
++| 2. Other rules that promise something for good | "(b), one sentence in S21: what `repair` takes back is taken back for every other rule too." | S21 |
++| 3. A `minikv.repair` that is left over, and the size of the files | "(a): the next command that writes takes `minikv.repair` away, so that the files don't keep growing, and a running `repair` is the exception. See also guess 5: as much free room as the data, not twice." | S18, and the constraints about the files and the room |
++| 4. What isn't said plainly: it could be that a write counts although its value was replaced, that one without its `ok` can be kept, or that nobody can see how many are lost | "(a), say it plainly." | All three stand in S21 now |
++| 5. When `repair` refuses a store of an earlier version | "(a). If you can't tell for sure, 3 is better than a guess, and nothing changes. Write these cases down where people read it, and that a `compact` while the store is fine helps." | S21 lists the cases |
++| 6. A store in which only the two pages are damaged | "(a), `ok 10`: all writes are there, so keep them all." | S21, as it was |
++
++"What you left to the builder: either is fine, as long as nothing that was put aside is ever overwritten."
++
++"The three older tests may ask whether an earlier version can go on with the files, instead of comparing bytes. Leave everything else in them as it is."
++
++To the criteria: "1: \"nothing on stderr\" is not what I mean. On stdout only `ok 6`, and a line on stderr that says what was lost. The rule that stderr stays empty with exit code 0 gets this one exception. 6: for an empty folder, a folder without a store, or none: exit code 3, nothing on stdout, and nothing is made. A store without damage: as you wrote it. The others say what I mean. If guess 5 changes how you do it, 7 still holds."
++
++## Acceptance criteria
++
++1. **S21** *Given* ten `put` one after the other, each with a key and a value of its own, *when* a byte of the seventh value is changed in `minikv.data`, *then* `get`, `scan` and `put` end with 3, `repair` prints only `ok 6` on stdout with exit code 0, and a line on stderr that says what was lost, `scan` shows exactly the first six, and `put k 1` prints `ok 7`.
++2. **S21** *Given* a new store, a `load` with ten lines and three more `put`, *when* `minikv.data` is cut short in the middle of the seventh value, *then* `repair` prints `ok 6`. *When* a byte of the first value is changed instead, *then* it prints `ok 0`, `scan` prints nothing, and the next `put` prints `ok 1`.
++3. **S21, S16** *Given* `put a 1`, a `batch` with `put a 2`, `put b 2` and `put c 2`, and `put d 1`, *when* a byte of the value of `c` is changed, *then* `repair` prints `ok 1` and `scan` shows only `a` with `1`.
++4. **S21, S22** *Given* a store after `put a 1`, `put a 2`, `put b 1`, `compact`, and then `put c 1`, `put a 3` and `put d 1`, *when* a byte of the value `3` is changed, *then* `repair` prints `ok 4` and `scan` shows `a` with `2`, `b` with `1` and `c` with `1`. *When* a byte of the value of `b` is changed instead, *then* `repair` prints nothing on stdout, says something on stderr, ends with 3, and every file is as it was.
++5. **S21** *Given* a store with ten writes, *when* the first 8192 bytes of `minikv.data` are overwritten with zeros, *then* `repair` prints `ok 10`, and `scan` shows what it showed before.
++6. **S22** *Given* a damaged store that `repair` has brought back, *when* it is damaged and repaired once more, *then* `minikv.damaged-1` and `minikv.damaged-2` hold the damaged files byte for byte, also after a `compact` and more writes. *Given* a store without damage, *then* `repair` prints `ok` with the last number, nothing on stderr, and no file is made or changed. *Given* an empty folder, a folder without a store, or none, *then* it prints nothing on stdout, ends with 3, and nothing is made. *Given* the folder of a node, *then* it ends with 3 and changes nothing.
++7. **S22** *Given* a damaged store, *when* `repair` is killed, or the power goes, or the disk refuses something or is full, at any moment, *then* `minikv.data` is the damaged one, byte for byte, or the store is repaired, the next `repair` prints the same `ok N` as one that wasn't disturbed, and there is only one `minikv.damaged-` file.
++8. **S21, S14, S15** *Given* `put a 1`, `put b 1 ttl 2` and `put c 1`, and 3 seconds later a changed byte in the value of `c`, *then* `repair` prints `ok 2` and `scan` shows only `a`. *Given* a store of the version before this one with ten single `put`, *when* a byte of the seventh value is changed, *then* `repair` prints `ok 6`.
 diff --git a/human/contracts/CONTRACTS.md b/human/contracts/CONTRACTS.md
 index 918bf0f..2ed93e4 100644
 --- a/human/contracts/CONTRACTS.md
@@ -112,7 +184,7 @@ index cf83d4f..e05eece 100644
  
  ## 5. When things fail
 diff --git a/human/contracts/store.md b/human/contracts/store.md
-index 8d43aac..aab20be 100644
+index 8d43aac..46bb845 100644
 --- a/human/contracts/store.md
 +++ b/human/contracts/store.md
 @@ -2,11 +2,11 @@
@@ -137,23 +209,39 @@ index 8d43aac..aab20be 100644
      number()
      get(a key)
      keys()
-@@ -104,6 +105,7 @@ classDiagram
+@@ -58,6 +59,7 @@ classDiagram
+     cut(a file name, a length)
+     sync(a file name)
+     rename(the old name, the new name)
++    link(a file name, a second name)
+     remove(a file name)
+     sync_folder()
+     now()
+@@ -104,6 +106,7 @@ classDiagram
  | Call | Takes | Returns | Errors | For example |
  |---|---|---|---|---|
  | `Store.open` | a disk | the store, after every byte that counts was read and checked, and is safe on the disk. A folder without a store is an empty store. Changes no file. It looks at the clock once, and keys that have ended by then are not in it | Damaged, Io | open the folder `shop`: a store with 2 keys and the number 5 |
-+| `Store.repair` | a disk | the store, as `open` does, if it isn't damaged, and then no file changes. If it is damaged, the store as it was right after the last write before the first one that can't be read any more. It is safe on the disk then, and the damaged file is safe under another name | Damaged if no such moment is sure, and then nothing changed. Io | ten writes, and then the value of the seventh is damaged: a store with the number 6 |
++| `Store.repair` | a disk | two things. First the store: as `open` gives it, if it isn't damaged, and then no file changes. If it is damaged, as it was right after the last write before the first one that can't be read any more. It is safe on the disk then, and the damaged file is safe under another name. Second, only if it was damaged, a line for people that says what is lost | Damaged if no such moment is sure, and then nothing changed. Io, also if there is no store in the folder | ten writes, and then the value of the seventh is damaged: a store with the number 6, and a line that says that the writes 7 to 10 are lost |
  | `Store.number` | nothing | the number of the last write, 0 in a new store | none | after the first `put`: 1 |
  | `Store.get` | a key | the value, or nothing if there is no such key. It goes by the moment at which this store last looked at the clock: in `open`, `refresh`, `compact`, `swap` or a write | Limit, Damaged, Io | get `milk`: `2` |
  | `Store.keys` | nothing | all keys for which `get` finds a value, sorted by their bytes | none | `bread`, then `milk` |
-@@ -132,6 +134,7 @@ classDiagram
+@@ -119,6 +122,7 @@ classDiagram
+ | `Disk.cut` | a file name, a length | nothing. The file ends after that many bytes now | what the system says | cut `minikv.data` to 8230 bytes |
+ | `Disk.sync` | a file name | nothing, once everything in this file is safe from a loss of power | what the system says. What was written before is safe then only if it is written again and the next `sync` goes well | sync `minikv.data` |
+ | `Disk.rename` | the old name, the new name | nothing. A file that had the new name is replaced in one step | what the system says | `minikv.new` becomes `minikv.data` |
++| `Disk.link` | a file name, a second name | nothing. The file has both names now, and takes no more room than before. If something else gets one of the names later, or the name is removed, the file is still there under the other one | what the system says, also if there is a file with the second name already. `Unsupported` if this disk can't do that, and a **Disk** that says nothing about it can't | `minikv.data` is also called `minikv.damaged-1` |
+ | `Disk.remove` | a file name | nothing. The file is gone | what the system says, also if there is no such file | remove `minikv.new` |
+ | `Disk.sync_folder` | nothing | nothing, once the names of all files are safe from a loss of power: which there are, and which were renamed or removed | what the system says | after a rename |
+ | `Disk.now` | nothing | what the clock says: milliseconds since the start of 1970. A **Disk** that doesn't say anything about it has the clock of the computer | none | on 2027-01-01 at 00:00 UTC: 1798761600000 |
+@@ -132,6 +136,7 @@ classDiagram
  | `minikv <dir> get K` | the value and a line break, exit code 0. Nothing and exit code 1 if there is no such key | `minikv shop get milk` prints `2` |
  | `minikv <dir> scan` | for each key a line with the key, a tab and the value, sorted by the bytes of the keys. Exit code 0 | `bread`, tab, `3`, then `milk`, tab, `2` |
  | `minikv <dir> compact` | `ok N` with the number of the last write. Exit code 0 | `minikv shop compact` after five writes prints `ok 5` |
-+| `minikv <dir> repair` | `ok N` once a damaged store works again. N is the last write that it kept. Exit code 0. Nothing, and exit code 3, if it can't bring back any moment for sure. In a store without damage `ok N` with the number of the last write | ten `put`, and then the seventh is damaged on the disk: `minikv shop repair` prints `ok 6` |
++| `minikv <dir> repair` | `ok N` once a damaged store works again. N is the last write that it kept. Exit code 0. Nothing, and exit code 3, if it can't bring back any moment for sure. It says on stderr what is lost. In a store without damage `ok N` with the number of the last write, and nothing on stderr | ten `put`, and then the seventh is damaged on the disk: `minikv shop repair` prints `ok 6` |
  | `minikv <dir> load` | for each line of stdin (`put K V`, `put K V ttl SECONDS`, `del K` or `compact`) `ok N`, before it waits for the next line. Exit code 0 | the lines `put milk 2` and `del bread` in a new store print `ok 1` and `ok 2` |
  | `minikv <dir> batch` | one line `ok N`, once all lines of stdin (`put K V`, `put K V ttl SECONDS` or `del K`) are safe on the disk together. N is the number of the last one. Exit code 0. Nothing, and exit code 2, if one line is wrong | the lines `del old:7` and `put new:7 anna` in a store with the number 5 print `ok 7` |
  
-@@ -139,10 +142,10 @@ classDiagram
+@@ -139,10 +144,10 @@ classDiagram
  
  ## 3. Rules
  
@@ -167,17 +255,18 @@ index 8d43aac..aab20be 100644
  * <a id="s4"></a>**S4 v2 The last write counts.** `get` prints the value of the last `put` of this key and a line break. If there was none, or a `del` came after it, or its time is over ([S14](#s14)), it prints nothing and the exit code is 1. `scan` prints exactly the keys for which `get` finds a value, each once, sorted by their bytes. All bytes come back as they went in.
  * <a id="s5"></a>**S5 v2 Load works line by line.** `load` carries out its lines in their order and prints `ok N` for each. It prints the answer to every line that it has received whole before it waits for more. At the first line that is wrong it stops with exit code 2: the lines before it are done and answered, that line and all after it are not carried out. Wrong is every line that isn't exactly `put K V`, `put K V ttl SECONDS`, `del K` or `compact`, also an empty one, `del a b`, and `compact` with something behind it. If what stands behind `put K ` ends with a space, `ttl`, a space and only digits, then the digits are the SECONDS and V is what stands before that space, also if V is empty then. Such a line is wrong if the SECONDS aren't allowed ([S7](#s7)). Every other `put` is one without a time, and V is everything behind `put K `, as before: `put a 1 ttl 5s` stores `1 ttl 5s`, and `put a ttl 5` stores `ttl 5`. The last line counts also without a line feed at its end.
  * <a id="s6"></a>**S6 v1 Compact keeps everything and makes it small.** After `compact`, `get`, `scan` and the number are the same as before. All files of the store together have at most 10,000 bytes, and for each key the bytes of the key, the bytes of its value and 32 more.
-@@ -150,27 +153,37 @@ classDiagram
+@@ -150,27 +155,42 @@ classDiagram
  * <a id="s8"></a>**S8 v1 Looking changes nothing.** `get` and `scan` make no folder and no file, and change none. In a folder that isn't there or has no store in it, `get` ends with 1 and `scan` prints nothing and ends with 0. If `<dir>` is a file and not a folder, that is trouble for every command: exit code 3, and the file stays as it is.
  * <a id="s9"></a>**S9 v1 Several at once.** When several programs work on the same folder at the same time, the result is as if their commands, and the single lines of a `load`, had come one after the other. They wait for each other and don't fail because of it. A `load` that waits for its next line, and a `get`, `scan` or `load` that waits for somebody to read what it prints, hold up nobody.
  * <a id="s10"></a>**S10 v1 A hundred thousand keys.** With 100,000 keys of up to 20 bytes and values of 100 bytes, `load` from a file writes them within 5 minutes, and each of `get`, `put`, `del`, `scan` and `compact` takes less than 5 seconds. This is measured with the release build on a computer with an SSD.
 -* <a id="s18"></a>**S18 v1 The files stay small by themselves.** After each `ok` of a `put`, `del`, `load` or `batch` that writes something, all files of the store together have at most 2,000,000 bytes and twice as many as they would have right after a `compact`, unless the tidying failed ([S19](#s19)). The same holds for a store that was bigger before, and it doesn't matter how many commands were killed since then. While a command works, there can be in addition one more file as big as after a `compact`. So as long as a store has at most 1,000,000 bytes after a `compact`, however often they are overwritten, there are never more than 10,000,000 bytes in the folder.
-+* <a id="s18"></a>**S18 v2 The files stay small by themselves.** After each `ok` of a `put`, `del`, `load` or `batch` that writes something, all files of the store together have at most 2,000,000 bytes and twice as many as they would have right after a `compact`, unless the tidying failed ([S19](#s19)). The same holds for a store that was bigger before, and it doesn't matter how many commands were killed since then. While a command works, there can be in addition one more file as big as after a `compact`. So as long as a store has at most 1,000,000 bytes after a `compact`, however often they are overwritten, there are never more than 10,000,000 bytes in the folder. What `repair` has put aside ([S22](#s22)) doesn't count in any of this.
++* <a id="s18"></a>**S18 v2 The files stay small by themselves.** After each `ok` of a `put`, `del`, `load` or `batch` that writes something, all files of the store together have at most 2,000,000 bytes and twice as many as they would have right after a `compact`, unless the tidying failed ([S19](#s19)). The same holds for a store that was bigger before, and it doesn't matter how many commands were killed since then. While a command works, there can be in addition one more file as big as after a `compact`. So as long as a store has at most 1,000,000 bytes after a `compact`, however often they are overwritten, there are never more than 10,000,000 bytes in the folder. What `repair` has put aside ([S22](#s22)) doesn't count in any of this, and neither does the new file of a `repair` that is still running.
    *Depends on:* [S6 v1](#s6)
  * <a id="s19"></a>**S19 v1 Nobody notices the tidying.** A command that makes the files small by itself prints what it would have printed without that, with the same exit code and the same numbers, and `get` and `scan` print the same afterwards. If it is killed, if the power goes or if the disk fails while it tidies, nothing of what is in the store is lost. If only the tidying fails, for example because there is no room for another file, the write is carried out without it, with `ok` and exit code 0. The next command that writes tries again, and the same `load` after 2,000,000 more bytes. Damage is told all the same: if a command finds a damaged place while it tidies, its write isn't carried out, it ends with exit code 3 as [S11](#s11) says, and the files are as they were. `get` and `scan` never tidy.
 -  *Depends on:* [S1 v2](#s1), [S2 v1](#s2), [S3 v1](#s3), [S8 v1](#s8), [S11 v1](#s11)
+-* <a id="s13"></a>**S13 v1 Nothing else is printed.** Stdout holds the answers of the table above and nothing else. When the exit code is 0 or 1, stderr stays empty. There are no colors, no version command and no help command: `--help` is typed wrong, like any other unknown word, and the message on stderr then says how to type it.
 +  *Depends on:* [S1 v3](#s1), [S2 v1](#s2), [S3 v2](#s3), [S8 v1](#s8), [S11 v2](#s11)
- * <a id="s13"></a>**S13 v1 Nothing else is printed.** Stdout holds the answers of the table above and nothing else. When the exit code is 0 or 1, stderr stays empty. There are no colors, no version command and no help command: `--help` is typed wrong, like any other unknown word, and the message on stderr then says how to type it.
++* <a id="s13"></a>**S13 v2 Nothing else is printed.** Stdout holds the answers of the table above and nothing else. When the exit code is 0 or 1, stderr stays empty, but for the line that `repair` writes after it has brought a damaged store back ([S21](#s21)). There are no colors, no version command and no help command: `--help` is typed wrong, like any other unknown word, and the message on stderr then says how to type it.
  * <a id="s14"></a>**S14 v1 A key can end by itself.** After `put K V ttl SECONDS` the key is there until that many seconds have passed since the write was carried out, and from then on it is gone for every command, as if somebody had said `del K` at that moment: `get` doesn't find it, `scan` leaves it out, and an older value under the same key doesn't come back. The clock of the computer counts, also while no program runs or the computer is off. That a key ends is no write: the number stays as it is. Only the last write of a key says when it ends. So a `put` without `ttl` stays for good, and one with `ttl` starts anew. `get`, `scan`, `compact` and a restart don't make the time longer or shorter. Keys without a time are never touched by any of this. A key that has ended takes no room any more after the next `compact`.
    *Depends on:* [S4 v2](#s4)
 -* <a id="s15"></a>**S15 v3 What was stored before stays.** A store that an earlier version has written reads the same as it did there, also if that version was killed in the middle of a write. None of its keys ends by itself unless it was put with `ttl`, and every command works on it. As long as nobody used `ttl` or a `batch` with more than one line, the files are ones that the first version could have written too, so that every version can go on with them.
@@ -190,28 +279,42 @@ index 8d43aac..aab20be 100644
  * <a id="s20"></a>**S20 v1 Only if nobody was faster.** `swap K OLD NEW` looks and writes in one step that nobody else gets between. If the value of K is OLD then, byte by byte, it prints `ok N` with exit code 0, and it is a `put K NEW` without a time. So everything that the other rules say of such a `put` holds for it: it is safe, it has the next number, it ends a time that the old value had, and the files stay small. That is so also if NEW is the same as OLD. If K has another value, or there is no such key, or its time is over, it prints `no` with exit code 1, and no file, no folder and no number has changed, as after a `get`. In a folder that isn't there or has no store in it the answer is `no`, too. So if many ask for a `swap` of the same key from the same OLD at the same time, and nobody stores OLD there again (a `swap` to OLD itself does that), only one of them hears `ok`. OLD and NEW have the limits of a value, and what [S7](#s7) says about them holds for both. `load` and `batch` know no `swap`: such a line is wrong there.
 -  *Depends on:* [S1 v2](#s1), [S2 v1](#s2), [S3 v1](#s3), [S4 v2](#s4), [S7 v2](#s7), [S8 v1](#s8), [S9 v1](#s9), [S14 v1](#s14)
 +  *Depends on:* [S1 v3](#s1), [S2 v1](#s2), [S3 v2](#s3), [S4 v2](#s4), [S7 v2](#s7), [S8 v1](#s8), [S9 v1](#s9), [S14 v1](#s14)
-+* <a id="s21"></a>**S21 v1 Repair brings back the last sure moment.** `repair` on a damaged store ([S11](#s11)) finds the first write that can't be read any more, and makes the store exactly what it was right after the write before it, number N. It prints `ok N` with exit code 0, and then every command works again. All writes after N are gone from the store, also those that could still be read and those that had their `ok`, and the next write gets the number N + 1. A write that can't be read any more is the end also if its value was replaced or deleted later. A `batch` is kept whole or not at all, so N is never the number of a write inside one. If the first write of all is damaged, it prints `ok 0`, and the store is empty. If only places are damaged that belong to no write, like the two pages at the beginning, every write is kept. A key that was put with `ttl` still ends at its own moment ([S14](#s14)).
-+  If `repair` can't tell for sure what the store was after some write, or which number this write had, it prints nothing on stdout, says so on stderr, ends with exit code 3 and changes no file. That is so if the damaged place is in what a `compact`, or a command that made the files small by itself, had left, because the older values are gone since then. It is also so if `minikv.data` is gone.
-+  *Depends on:* [S1 v3](#s1), [S3 v2](#s3), [S11 v2](#s11), [S14 v1](#s14), [S16 v1](#s16)
-+* <a id="s22"></a>**S22 v1 Repair destroys nothing.** After a `repair` that brought a store back, the damaged `minikv.data` is still in the folder, byte for byte, under the name `minikv.damaged-1`, or with the next number that is free. No command changes it or takes it away. On a store without damage, `repair` changes no file and prints `ok N` with the number of the last write. In a folder that isn't there or has no store in it, it makes nothing and prints `ok 0`. If it is killed, if the power goes, or if the disk is full or fails (then it ends with exit code 3), the store is as damaged as before, with the same `minikv.data`, or it is repaired. Whoever says `repair` again then gets the same N, and there is still only one copy of the damaged file.
++* <a id="s21"></a>**S21 v1 Repair brings back the last sure moment.** `repair` on a damaged store ([S11](#s11)) finds the first write that can't be read any more, and makes the store exactly what it was right after the write before it, number N. It prints `ok N` with exit code 0, and says on stderr in one line which writes are lost, as far as that can still be seen, and where the damaged file is. Then every command works again. All writes after N are gone from the store, also those that could still be read and those that had their `ok`, and the next write gets the number N + 1. What `repair` takes back is taken back for every other rule of this page, too. So a key can have an older value again, or be there again after a `del`, also if the later value had a time, and only `repair` can do that.
++  A write that can't be read any more is the end, also if its value was replaced or deleted later. A `batch` is kept whole or not at all, so N is never the number of a write inside one. A write that is there whole is kept also if it never got its `ok`. If the first write of all is damaged, it prints `ok 0`, and the store is empty. If only places are damaged that belong to no write, like the two pages at the beginning, every write is kept, and the line on stderr says so. If it can't be seen any more whether there were writes behind the last one that is there, it says that. A key that was put with `ttl` still ends at its own moment ([S14](#s14)).
++  If `repair` can't tell for sure what the store was after some write, or which number this write had, it prints nothing on stdout, says so on stderr, ends with exit code 3 and changes no file. That is so
++  if the damaged place is in what a `compact`, or a command that made the files small by itself, had left, because the older values are gone since then;
++  if the first 43 bytes behind the two pages are damaged, which say what number the store had when the file was made;
++  if `minikv.data` is gone;
++  and, in a file that an earlier version has made, if the damaged place is in front of what was written last, and the file was cut short there, or more than one write is damaged, or the damage is in the first `load` of the store or in the first writes behind a `compact`. A `compact` with this version, while the store is fine, makes a new file, and then this last case is over for good.
++  *Depends on:* [S1 v3](#s1), [S3 v2](#s3), [S11 v2](#s11), [S13 v2](#s13), [S14 v1](#s14), [S16 v1](#s16)
++* <a id="s22"></a>**S22 v1 Repair destroys nothing.** After a `repair` that brought a store back, the damaged `minikv.data` is still in the folder, byte for byte, under the name `minikv.damaged-1`, or with the next number that is free. No command ever changes it, replaces it or takes it away. On a store without damage, `repair` changes no file and prints `ok N` with the number of the last write. In a folder that isn't there or has no store in it, it makes nothing and ends with exit code 3. If it is killed, if the power goes, or if the disk is full or fails (then it ends with exit code 3), the store is as damaged as before, with the same `minikv.data`, or it is repaired. Whoever says `repair` again then gets the same N, and the damaged file is put aside only once.
 +  *Depends on:* [S21 v1](#s21)
  
  ## 4. Constraints
  
 -* The folder holds two files: `minikv.data` with everything in it, and `minikv.txt`, which says in a sentence for people what this folder is. A third one, `minikv.new`, is there while `compact` runs or another command tidies, or is left over from one that was cut short. It never counts, and the next command that writes something takes it away. Other files in the folder are left alone.
-+* The folder holds two files: `minikv.data` with everything in it, and `minikv.txt`, which says in a sentence for people what this folder is. A third one, `minikv.new`, is there while `compact` runs or another command tidies, or is left over from one that was cut short. It never counts, and the next command that writes something takes it away. Files with the name `minikv.damaged-` and a number are what `repair` has put aside. They are no files of the store any more and don't count in [S6](#s6): nobody reads them, and the user can delete them. While `repair` runs, there is a file `minikv.repair`. It can be left over from one that was cut short, never counts, and the next `repair` that has something to do takes it away. Other files in the folder are left alone.
++* The folder holds two files: `minikv.data` with everything in it, and `minikv.txt`, which says in a sentence for people what this folder is. A third one, `minikv.new`, is there while `compact` runs or another command tidies, or is left over from one that was cut short. It never counts, and the next command that writes something takes it away. Files with the name `minikv.damaged-` and a number are what `repair` has put aside. They are no files of the store any more and don't count in [S6](#s6): no other command looks at them, and the user can delete them. While `repair` runs, there is a file `minikv.repair`. It can be left over from one that was cut short, never counts, and the next command that writes something takes it away, also the next `repair` that has something to do. Other files in the folder are left alone.
  * All of this is about a folder that doesn't belong to a node. If there is a file `minikv.node` in it, it does, and [Nodes](nodes.md#n9) says what the commands do there.
  * A new store appears in one step: `minikv.data` is made whole under the name `minikv.new`, and gets its real name once it is safe. Then comes `minikv.txt`, and only when that is safe too, the first `ok`. So if `minikv.txt` is there and `minikv.data` is not, then `minikv.data` was lost, and that is damage. If only `minikv.txt` is missing, the next write makes it again.
  * `minikv.data` starts with two pages of 4096 bytes. Each says the number of the last write, where the data ends, and a checksum. They are written in turn, so a loss of power can spoil only one of them. After them comes one record behind the other. The checksum of a record covers the record and everything before it.
 +* In every new `minikv.data` (the first one of a store, and the one that a `compact` or the tidying makes) the first record after the two pages is no write. It says which number the store had after the writes that follow up to a certain byte, and which byte that is. So `repair` knows the number of every write behind that byte even if the pages or much of the file are damaged, and it knows where what a `compact` left ends. The record has 43 bytes and looks like the `del` of a key that nobody has. So every earlier version reads the file and goes on with it. When such a version makes the file small, the record is gone until this version does it again.
-+* A store that an earlier version has written has no such record until its file is made anew. `repair` keeps the same writes there, but only if it can still work out the number and be sure that no `compact` is in the way. That is so if the damaged place is in what was written last, or if only one single write is damaged, not in every part of it, and another command had written something before it. Otherwise it ends with exit code 3, for example if the file was cut short long before its end.
-+* `repair` makes the new file and a copy of the damaged one, and only when both are safe, the new one takes the place of `minikv.data` in one step. So for a moment it needs room for two more files as big as the damaged one, and afterwards for one more. If there is no room, it ends with exit code 3, and the store is as it was.
++* A file that an earlier version has made has no such record. `repair` keeps the same writes there, but only if it can still work out the number and be sure that no `compact` is in the way. That is so if the damaged place is in what was written last, or if only one single write is damaged, not in every part of it, and another command had written something before it. Otherwise it ends with exit code 3, as [S21](#s21) says. Nothing has to be done by hand for such a store to go on. But a `compact` while it is fine makes a file that has the record.
++* `repair` makes a new file, gives the damaged one a second name, and only when both are safe, the new one takes the place of `minikv.data` in one step. So it needs as much free room as the damaged file has bytes, and not twice as much. Only on the few disks where a file can't have two names it has to copy the damaged one, and needs room for that, too. If there is no room, it ends with exit code 3, and everything is as it was.
 +* What `repair` leaves in `minikv.data` are the old records up to the write N. So if a write before that gets damaged later, the store can be repaired once more.
 +* A `repair` takes no longer than [S10](#s10) allows for a `compact`. Others wait for it as for every write. A `load` that waits for its next line meanwhile goes on after N with that line.
  * A `swap` that says `ok` leaves the same record as a `put`, so nothing in the layout is new, and every version since the first can go on with the files.
  * If a `swap` is killed or ends with exit code 3, its write may be there or not, as with a `put`. Then `get` shows it. Whoever says the same `swap` again hears `no` if the first one was carried out.
  * A `swap` takes no longer than [S10](#s10) allows for a `put`.
-@@ -188,21 +201,24 @@ classDiagram
+@@ -180,7 +200,7 @@ classDiagram
+ * Every command makes what it found safe before it answers, the names of the files too. The first write of a command, and of a `load` after each wait, doesn't rely on that: it writes again whatever an earlier write may have left there without its `ok`, and only then adds its own.
+ * Every command reads and checks the whole file. All keys have to fit into memory, but not the values.
+ * One command, and one line of a `load`, goes by one moment. It is taken once the command has its turn and has read the file, so waiting for others uses up no time of the value. A `scan` whose answer is read slowly still shows what was there at that moment. Lines of a `load` that came together may go by the same moment, and all lines of a `batch` do: their times begin once stdin has ended and it is their turn.
+-* What is stored is the moment of the end, in milliseconds since the start of 1970, and not how long it takes until then. If somebody sets the clock of the computer forward, keys end earlier. If somebody sets it back, they end later, and one that was gone can be there again until its time comes once more. If somebody says `compact` while the clock is wrong, what is gone by that clock is gone for good. More is not promised for a clock that is wrong or was changed. But an older value never comes back, and a key without a time is never touched.
++* What is stored is the moment of the end, in milliseconds since the start of 1970, and not how long it takes until then. If somebody sets the clock of the computer forward, keys end earlier. If somebody sets it back, they end later, and one that was gone can be there again until its time comes once more. If somebody says `compact` while the clock is wrong, what is gone by that clock is gone for good. More is not promised for a clock that is wrong or was changed. But an older value never comes back, unless `repair` goes back to it, and a key without a time is never touched.
+ * A write is added at the end of `minikv.data`. If the file would get too big by that ([S18](#s18)), the command makes a new file instead, as `compact` does, with everything that is there after the write. So a store never grows because of commands that are killed while they tidy. When a command has ended, nothing goes on. A key that has ended still takes its room until then, and since only writes tidy, a store that nobody writes to stays as big as it is. `compact` is still there and makes the files as small as they can be.
+ * Tidying needs room for the new file beside the old one, and takes about as long as a `compact`. Before it comes again, about as many bytes have to be written, replaced or deleted as the new file has, and 2,000,000 more. [S10](#s10) holds for a command that tidies too. With a much bigger store such a write takes a second or two, and with a very big one it may be more. Other programs wait for it as for every write.
+ * The first `put`, `del`, `load` or `compact` also makes the folders above `<dir>` if they are missing, and so does the first `batch` that has no wrong line. `load` makes the folder even if no line comes. Whether a `batch` without any line makes it is left open.
+@@ -188,21 +208,24 @@ classDiagram
  * If an answer can't be written to stdout, because the reader has gone or a disk is full, the program stops with exit code 3. `load` carries out no further lines then. A `batch` whose `ok` can't be written has been carried out. If a `batch` has a wrong line and there is trouble with the store as well, the exit code may be 2 or 3. If stdout was closed before the start (`>&-`), nobody wants to see the answers: everything goes on as usual, with the usual exit codes.
  * What a **Disk** promises, and all the store may rely on: after a loss of power, everything is there that was written before the last `sync` of that file that went well. Bytes that were written or cut off after it may be old, new or anything else, each on its own, and the file may have any length between. After a `sync` that failed, a later one doesn't make up for it: bytes from before the failure have to be written again. A new, renamed or removed name may be back to what it was at the last `sync_folder` that went well, but never names half of a file. A `sync_folder` that goes well makes all names safe, also after one that failed.
  * After `Io` from `write`, `write_timed`, `write_batch`, `swap`, `compact` or `refresh`, this `Store` refuses everything else but `get`, `keys` and `number`. A new `open` goes on.
@@ -242,7 +345,7 @@ index 8d43aac..aab20be 100644
  * A value that never got its `ok`, but was shown by `get` after its command was killed: it can still vanish if the disk then refuses a `sync` and after that the power goes. What got its `ok` can't.
  * Keeping values secret, or safe from somebody who changes them and their checksums on purpose.
 diff --git a/human/contracts/store.toml b/human/contracts/store.toml
-index e6843f2..e646fe6 100644
+index e6843f2..2f2ddb8 100644
 --- a/human/contracts/store.toml
 +++ b/human/contracts/store.toml
 @@ -77,6 +77,15 @@ errors = "Damaged, Io"
@@ -253,21 +356,37 @@ index e6843f2..e646fe6 100644
 +on = "Store"
 +name = "repair"
 +takes = ["a disk"]
-+returns = "the store, as `open` does, if it isn't damaged, and then no file changes. If it is damaged, the store as it was right after the last write before the first one that can't be read any more. It is safe on the disk then, and the damaged file is safe under another name"
-+errors = "Damaged if no such moment is sure, and then nothing changed. Io"
-+example = "ten writes, and then the value of the seventh is damaged: a store with the number 6"
-+rust = "fn(D) -> Result<Store<D>, Error>"
++returns = "two things. First the store: as `open` gives it, if it isn't damaged, and then no file changes. If it is damaged, as it was right after the last write before the first one that can't be read any more. It is safe on the disk then, and the damaged file is safe under another name. Second, only if it was damaged, a line for people that says what is lost"
++errors = "Damaged if no such moment is sure, and then nothing changed. Io, also if there is no store in the folder"
++example = "ten writes, and then the value of the seventh is damaged: a store with the number 6, and a line that says that the writes 7 to 10 are lost"
++rust = "fn(D) -> Result<(Store<D>, Option<String>), Error>"
 +
  [[call]]
  on = "Store"
  name = "number"
-@@ -265,6 +274,11 @@ say = "minikv <dir> compact"
+@@ -206,6 +215,15 @@ errors = "what the system says"
+ example = "`minikv.new` becomes `minikv.data`"
+ rust = "fn(&mut T, &str, &str) -> std::io::Result<()>"
+ 
++[[call]]
++on = "Disk"
++name = "link"
++takes = ["a file name", "a second name"]
++returns = "nothing. The file has both names now, and takes no more room than before. If something else gets one of the names later, or the name is removed, the file is still there under the other one"
++errors = "what the system says, also if there is a file with the second name already. `Unsupported` if this disk can't do that, and a **Disk** that says nothing about it can't"
++example = "`minikv.data` is also called `minikv.damaged-1`"
++rust = "fn(&mut T, &str, &str) -> std::io::Result<()>"
++
+ [[call]]
+ on = "Disk"
+ name = "remove"
+@@ -265,6 +283,11 @@ say = "minikv <dir> compact"
  answer = "`ok N` with the number of the last write. Exit code 0"
  example = "`minikv shop compact` after five writes prints `ok 5`"
  
 +[[command]]
 +say = "minikv <dir> repair"
-+answer = "`ok N` once a damaged store works again. N is the last write that it kept. Exit code 0. Nothing, and exit code 3, if it can't bring back any moment for sure. In a store without damage `ok N` with the number of the last write"
++answer = "`ok N` once a damaged store works again. N is the last write that it kept. Exit code 0. Nothing, and exit code 3, if it can't bring back any moment for sure. It says on stderr what is lost. In a store without damage `ok N` with the number of the last write, and nothing on stderr"
 +example = "ten `put`, and then the seventh is damaged on the disk: `minikv shop repair` prints `ok 6`"
 +
  [[command]]
