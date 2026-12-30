@@ -61,3 +61,10 @@ What a contract left open and an agent decided on its own, with the reason. A pe
 | `repairing.rs`, `lost` | If only one of the two pages is whole, the line on stderr says that nobody can see whether there was more | The other page can have been the newer one, and a write with an `ok` must not vanish without a word |
 | `folder.rs`, `link` | If the system doesn't allow a second name, `repair` copies the damaged file | Some disks, such as those of cameras, can't do it. There it needs twice the room, as the contract says |
 | `store.rs`, `take_away_what_is_left_over` | The next write also takes `minikv.repair` away, and a `repair` of a store that is fine doesn't | The contract says that nothing changes then |
+| `target.rs`, `Target` | The copy is made in `FOLDER.unfinished` and gets its name at the end | A folder with the name FOLDER is whole, or it isn't there. What a kill leaves behind has a name that says so |
+| `target.rs`, `finish` | Whether somebody made something with the name FOLDER meanwhile is looked at right before the rename | The system has no call in std that refuses to replace an empty folder. Somebody who makes an empty one in the few microseconds between loses it, and anything with something in it stays |
+| `target.rs`, `rights_like` | A folder above the store that is closed to others closes the copy to them, too | They can't read the store, though its own rights say they could, and the copy may stand in an open place |
+| `target.rs`, `umask` | It is read from `/proc/self/status` | std has no way to ask for it. If it can't be read, the copy is for the owner alone |
+| `target.rs`, `is_ours` | A folder that somebody else left there isn't used | Its owner could open it again while the copy is made |
+| `copying.rs`, `BEGUN` | The sentence for people says something else until the copy is whole | So a later `backup` can tell a folder that a backup had begun from one that lost its data |
+| `nodes/known.rs`, `backup` | It keeps the place of each value in memory once more | It takes them key by key from the table of a node that is stopped, so nothing else needs that room |

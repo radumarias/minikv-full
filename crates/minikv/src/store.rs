@@ -5,8 +5,8 @@
 //! a new and small one takes its place instead. `layout.rs` has the bytes, and
 //! `reading.rs` says what counts after a write that was cut short.
 
-use crate::index::Index;
-use crate::layout::{add_record, Entry, Mark, Next, Page, Place, MARK_LEN, PAGE, START};
+use crate::copying::{make_copy, NewFile};
+use crate::layout::{add_record, Entry, Next, Page, Place, MARK_LEN, PAGE, START};
 use crate::reading::{read_pages, value_at, Found, Values};
 use crate::repairing::{bring_back, REPAIR};
 use std::collections::BTreeMap;
@@ -23,10 +23,8 @@ pub const MAX_SECONDS: u64 = 1_000_000_000;
 pub(crate) const DATA: &str = "minikv.data";
 pub(crate) const NEW: &str = "minikv.new";
 pub(crate) const NOTE: &str = "minikv.txt";
-const NOTE_TEXT: &[u8] = b"This folder belongs to the program minikv, which keeps keys and values in the file minikv.data. \
+pub(crate) const NOTE_TEXT: &[u8] = b"This folder belongs to the program minikv, which keeps keys and values in the file minikv.data. \
 Copy or move the whole folder, and change nothing in it by hand.\n";
-/// About as many bytes are copied or written at once.
-const PIECE: usize = 1 << 20;
 /// The file may have as many bytes more than twice what it has right after a compact.
 const SLACK: u64 = 2_000_000;
 
@@ -304,9 +302,22 @@ impl<D: Disk> Store<D> {
         })
     }
 
-    /// STUB
-    pub fn backup(&self, _to: D) -> Result<u64, Error> {
-        Ok(0)
+    /// Whether there is a file. Without one the folder holds no store.
+    pub(crate) fn is_there(&self) -> bool {
+        self.found.pages.is_some()
+    }
+
+    /// Makes a store of its own on the other disk, with everything that this one shows now. Changes nothing here, and works also
+    /// while others write.
+    // rule: S23 v1, S24 v1
+    pub fn backup(&self, to: D) -> Result<u64, Error> {
+        let index = &self.found.index;
+        make_copy(to, self.number(), index.bytes_with(&Latest::new()), |add| {
+            index.iter().try_for_each(|(key, place)| {
+                let value = value_at(&self.disk, *place)?;
+                add(Entry { key, value: Some(&value), end: place.end })
+            })
+        })
     }
 
     /// Catches up with what another program wrote in the meantime.
@@ -523,9 +534,7 @@ impl<D: Disk> Store<D> {
     }
 
     fn write_new(&mut self, latest: &Latest, number: u64) -> Result<Found, Error> {
-        let mut new = NewFile { now: Page { number, ..Page::EMPTY }, index: Index::default(), bytes: vec![], written: START };
-        let mark = Mark { number, end: START + MARK_LEN as u64 + self.found.index.bytes_with(latest) };
-        new.add(&mut self.disk, Entry { key: &mark.key(), value: None, end: None })?;
+        let mut new = NewFile::new(number, self.found.index.bytes_with(latest));
         for (key, place) in self.found.index.iter().filter(|(key, _)| !latest.contains_key(&key[..])) {
             let value = value_at(&self.disk, *place)?;
             new.add(&mut self.disk, Entry { key, value: Some(&value), end: place.end })?;
@@ -533,33 +542,6 @@ impl<D: Disk> Store<D> {
         for entry in latest.values().filter(|entry| entry.value.is_some()) {
             new.add(&mut self.disk, *entry)?;
         }
-        self.disk.write(NEW, new.written, &new.bytes)?;
-        self.disk.write(NEW, 0, &[new.now.to_bytes(0), new.now.to_bytes(1)].concat())?;
-        self.disk.sync(NEW)?;
-        Ok(Found::new(Some([Some(new.now); 2]), new.index, new.now, new.now.end))
-    }
-}
-
-/// A file that is being made: a mark, and one put for each key.
-struct NewFile {
-    now: Page,
-    index: Index,
-    /// What wasn't written yet, and where it goes.
-    bytes: Vec<u8>,
-    written: u64,
-}
-
-impl NewFile {
-    fn add(&mut self, disk: &mut impl Disk, entry: Entry) -> Result<(), Error> {
-        let place = Place { at: self.now.end, len: entry.len() as usize, before: self.now.sum, end: entry.end };
-        self.now.sum = add_record(&mut self.bytes, self.now.sum, entry, Next::Loose);
-        self.now.end += entry.len();
-        self.index.set(entry.key, entry.value.map(|_| place));
-        if self.bytes.len() >= PIECE {
-            disk.write(NEW, self.written, &self.bytes)?;
-            self.written = self.now.end;
-            self.bytes.clear();
-        }
-        Ok(())
+        new.finish(&mut self.disk)
     }
 }

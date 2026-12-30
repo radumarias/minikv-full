@@ -12,6 +12,10 @@ flowchart TD
   store --> reading[reading.rs: what counts in the file]
   store --> repairing[repairing.rs: back to the last sure moment]
   repairing --> reading
+  store --> copying[copying.rs: new files with only what is there now]
+  copying --> layout
+  commands --> target[target.rs: the folder that a backup makes]
+  target --> folder
   repairing --> layout
   store --> layout[layout.rs: pages and records as bytes]
   reading --> layout
@@ -60,6 +64,16 @@ The checksum of each record covers everything before it, so all records up to th
 If none of them works, nothing is touched, and the answer is exit code 3.
 
 Then the good records are copied into `minikv.repair` behind two new pages, the damaged file gets a second name (`Disk::link`), and the new file takes the name `minikv.data` in one step. The damaged one is still there under its second name. A repair that was killed finds that name again, because the file under it has the same bytes. The records are copied as they are and not made small, so another damage later can be repaired write by write.
+
+## A backup
+
+`Store::backup` makes a store on another `Disk` out of what the index names. The first record says the number, so the copy goes on counting where the store was. The command holds the lock only until it has read what is there, like a `get`. After that others can write, and also tidy: the open file keeps its bytes, and a file never loses a record that somebody may be reading.
+
+The copy is made in a folder beside its place, `FOLDER.unfinished`, that nobody else can open. A sentence in it says that a copy is being made (`BEGUN` in `copying.rs`). As long as it stands there without `minikv.data`, every command calls the folder damaged. So nobody takes it for an empty store, whatever cuts the work short. When everything is safe, `target.rs` gives the folder the rights that the store has for others, but none that they couldn't use there, and then its name, in one step.
+
+A folder with that second name that is there already is used only if it holds nothing but such a sentence and perhaps `minikv.new`. Then nothing in it can be missed. A lock on the folder keeps two backups from working in it at once, and goes away by itself with the program.
+
+A stopped node has its values in its log. `Known::backup` hands them over the same way, so the copy is a plain store.
 
 ## A load
 
@@ -111,6 +125,7 @@ A record without an end looks as it did before there were ends. So the files cha
 | `simulated.rs`, `crates/testkit`, `dst` | kills, errors and losses of power at every call, and in long random stories |
 | `damage.rs`, `fuzz/fuzz_targets/damage.rs` | every byte changed, every length, and several blows at once |
 | `repair.rs`, `crates/testkit/src/repairs.rs`, `dst repairs`, `fuzz/fuzz_targets/repair.rs` | damaged stores that are repaired, with trouble at every call. What is right comes from the file before the damage, which `first_version.rs` in the testkit reads apart from the program. It also makes files as the version before wrote them |
+| `backup.rs` | copies of all kinds of stores and of a node, trouble at every call, a kill, no room, who may read the copy, two at once, and others who write, tidy or take the name meanwhile |
 | `ends.rs`, `crates/minikv/tests/old` | keys that end, with a clock that the test moves and with the real one, and stores that the first version wrote, one of them killed |
 | `batch.rs` | a batch that is killed, fails or loses its power at every call, wrong lines, and others who look at the same time |
 | `tidy.rs` | the size of the files at every moment, trouble at every call of a write that tidies, no room, damage, and big stores of versions that didn't tidy |

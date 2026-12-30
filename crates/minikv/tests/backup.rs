@@ -10,7 +10,7 @@ use program::*;
 use std::fs::{self, Permissions};
 use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use tempfile::tempdir;
 use testkit::{Fault, Random, SimDisk};
@@ -238,7 +238,7 @@ fn two_at_once_for_the_same_copy() {
     let text: String = (0..3000).map(|n| format!("put k{n} {n:0100}\n")).collect();
     load(dir, text.as_bytes());
     for _ in 0..5 {
-        let all: Vec<_> = (0..6).map(|_| Command::new(EXE).arg(dir).arg("backup").arg(copy).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap()).collect();
+        let all: Vec<_> = (0..6).map(|_| copy_off(dir, copy)).collect();
         let codes: Vec<i32> = all.into_iter().map(|child| answer(child.wait_with_output().unwrap()).1).collect();
         assert_eq!(codes.iter().filter(|c| **c == 0).count(), 1, "{codes:?}");
         assert_eq!(say(copy, "scan"), say(dir, "scan"));
@@ -264,12 +264,16 @@ fn trouble_at_every_call() {
     };
     let whole = SimDisk::default();
     assert_eq!(store.backup(whole.clone()).unwrap(), 4);
+    let calls = whole.calls();
     let right = Some((4, b"abcd".to_vec()));
     assert_eq!(shown(&whole), right);
-    whole.lose_power(&mut Random::new(1));
-    assert_eq!(shown(&whole), right, "it is safe");
-    assert!(matches!(store.backup(whole.clone()), Err(Error::Io(_))), "there is a store already");
-    let calls = whole.calls();
+    assert!(matches!(store.backup(whole), Err(Error::Io(_))), "there is a store already");
+    for seed in 0..30 {
+        let to = SimDisk::default();
+        store.backup(to.clone()).unwrap();
+        to.lose_power(&mut Random::new(seed));
+        assert_eq!((shown(&to), to.bytes("minikv.txt")), (right.clone(), from.bytes("minikv.txt")), "it is safe");
+    }
     assert!(calls > 7, "{calls}");
     for call in 1..=calls {
         for (fault, power) in [Fault::Killed, Fault::Once, Fault::Broken].into_iter().flat_map(|f| std::iter::once((f, None)).chain((0..15).map(move |s| (f, Some(s))))) {
@@ -339,7 +343,7 @@ fn killed_at_any_moment() {
     fs::remove_dir_all(copy).unwrap();
     let mut killed = 0;
     for n in 0..30 {
-        let mut child = Command::new(EXE).arg(dir).arg("backup").arg(copy).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap();
+        let mut child = copy_off(dir, copy);
         std::thread::sleep(whole * n / 28);
         child.kill().unwrap();
         killed += u32::from(!child.wait().unwrap().success());
@@ -356,6 +360,14 @@ fn killed_at_any_moment() {
     assert!(killed > 5, "only {killed} were killed");
     assert_eq!(backup(dir, copy), ok(50));
     assert!(say(copy, "scan") == scan);
+}
+
+struct Stops<'a>(&'a std::sync::atomic::AtomicBool);
+
+impl Drop for Stops<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 // rule: S23 v1, S9 v1, S16 v1
@@ -376,6 +388,8 @@ fn while_others_write() {
             }
             round
         });
+        // Also if something here is wrong, the other one has to end.
+        let _stops = Stops(&stop);
         let mut last = 0;
         for n in 0..8 {
             let copy = &home.path().join(format!("copy{n}"));
@@ -399,27 +413,42 @@ fn while_others_write() {
     });
 }
 
-/// Nobody waits while it copies. The disk with the copy is a pipe that nobody reads from: a copy that never ends.
-// rule: S23 v1, S9 v1
+fn copy_off(dir: &Path, to: &Path) -> Child {
+    Command::new(EXE).arg(dir).arg("backup").arg(to).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap()
+}
+
+/// Does something while a `backup` stands still in the middle of its work. Returns its answer.
+fn meanwhile(dir: &Path, to: &Path, step: impl FnOnce()) -> (Vec<u8>, i32) {
+    let mut child = copy_off(dir, to);
+    while !unfinished(to).join("minikv.new").exists() {
+        std::thread::sleep(Duration::from_millis(1));
+        assert!(child.try_wait().unwrap().is_none(), "it ended before anybody saw it work");
+    }
+    let signal = |what: &str| assert!(Command::new("kill").args([what, &child.id().to_string()]).status().unwrap().success());
+    signal("-STOP");
+    step();
+    signal("-CONT");
+    answer(child.wait_with_output().unwrap())
+}
+
+// rule: S23 v1, S24 v1, S9 v1
 #[test]
-fn nobody_waits_for_a_slow_copy() {
+fn what_others_do_meanwhile() {
     let home = tempdir().unwrap();
     let (dir, copy) = (&home.path().join("mydir"), &home.path().join("copy"));
     let text: String = (0..60).map(|n| format!("put k{n:02} {}\n", format!("{n:02}").repeat(500_000))).collect();
     assert_eq!(load(dir, text.as_bytes()).1, 0);
     let scan = say(dir, "scan");
-    let mut child = Command::new(EXE).arg(dir).arg("backup").arg(copy).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
-    while !unfinished(copy).join("minikv.new").exists() {
-        assert!(child.try_wait().unwrap().is_none(), "it ended before anybody saw it work");
-    }
-    let signal = |what: &str| assert!(Command::new("kill").args([what, &child.id().to_string()]).status().unwrap().success());
-    signal("-STOP");
-    assert_eq!(say(dir, "put k00 new"), ok(61));
-    assert_eq!(say(dir, "compact"), ok(61));
-    signal("-CONT");
-    let done = child.wait().unwrap();
-    assert!(done.success());
+    let write = || {
+        assert_eq!(say(dir, "put k00 new"), ok(61), "nobody waits");
+        assert_eq!(say(dir, "compact"), ok(61));
+    };
+    assert_eq!(meanwhile(dir, copy, write), (b"ok 60\n".to_vec(), 0));
     assert!(say(copy, "scan") == scan, "it still copies what was there at its moment");
+    // Somebody makes a folder with this name.
+    let other = &home.path().join("other");
+    assert_eq!(meanwhile(dir, other, || fs::create_dir(other).unwrap()), (vec![], 3));
+    assert!(files(other).is_empty() && !unfinished(other).exists());
 }
 
 /// Copies the program to where everybody can run it, and runs it as somebody else, if we may.
@@ -482,17 +511,19 @@ fn who_can_read_the_copy() {
     // While it works, only we can open the folder, whatever is there and however open it was left.
     let text: String = (0..60).map(|n| format!("put k{n:02} {}\n", "v".repeat(1_000_000))).collect();
     load(dir, text.as_bytes());
-    begun(&copy);
-    set(&unfinished(&copy), 0o777);
-    let mut child = Command::new(EXE).arg(dir).arg("backup").arg(&copy).stdout(std::process::Stdio::null()).spawn().unwrap();
-    let is_half = |bytes: u64| bytes != 11;
-    while !fs::metadata(unfinished(&copy).join("minikv.new")).is_ok_and(|m| is_half(m.len())) && child.try_wait().unwrap().is_none() {}
-    child.kill().unwrap();
-    if !child.wait().unwrap().success() {
+    for is_begun in [true, false] {
+        if is_begun {
+            begun(&copy);
+            set(&unfinished(&copy), 0o777);
+        }
+        let mut child = copy_off(dir, &copy);
+        while !fs::metadata(unfinished(&copy).join("minikv.new")).is_ok_and(|m| m.len() != 11) && child.try_wait().unwrap().is_none() {}
+        child.kill().unwrap();
+        assert!(!child.wait().unwrap().success(), "it was too fast for this test");
         assert_eq!(mode(&unfinished(&copy)), 0o700);
-        // Somebody else who left an open folder there could read what comes into it.
         fs::remove_dir_all(unfinished(&copy)).unwrap();
     }
+    // Somebody else who left an open folder there could read what comes into it.
     if fs::metadata("/proc/self").unwrap().uid() == 0 {
         begun(&copy);
         set(&unfinished(&copy), 0o777);

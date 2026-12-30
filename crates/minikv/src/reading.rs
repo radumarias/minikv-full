@@ -112,7 +112,7 @@ impl Found {
     pub(crate) fn read<D: Disk>(disk: &D) -> Result<Found, Error> {
         let Some(len) = disk.len(DATA)? else {
             return match disk.len(NOTE)? {
-                Some(_) => Err(Error::Damaged(format!("{DATA} is gone, and {NOTE} says that it was there"))),
+                Some(_) => Err(Error::Damaged(format!("{DATA} is gone, and {NOTE} says that it was there, or that a backup was not finished"))),
                 None => Ok(Found::nothing()),
             };
         };
