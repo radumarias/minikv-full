@@ -41,6 +41,7 @@ mod store {
         let _: fn(&Store<D>) -> Vec<Vec<u8>> = Store::<D>::keys;
         let _: fn(&mut Store<D>, &[Change]) -> Result<u64, Error> = Store::<D>::write;
         let _: fn(&mut Store<D>, &[Write]) -> Result<u64, Error> = Store::<D>::write_timed;
+        let _: fn(&mut Store<D>, &[Write]) -> Result<u64, Error> = Store::<D>::write_batch;
         let _: fn(&mut Store<D>) -> Result<u64, Error> = Store::<D>::compact;
         let _: fn(&mut Store<D>) -> Result<(), Error> = Store::<D>::refresh;
     }

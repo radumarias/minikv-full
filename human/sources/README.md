@@ -7,3 +7,4 @@ Made by `scripts/contracts.py write` from the files next to it. Where each rule 
 * <a id="start"></a>**start**, 2026-12-29 22:00 UTC, this repository, its first commit: The rules for reviews, and what a contract looks like.
 * <a id="store-yes"></a>**store-yes**, 2026-12-29 23:05 UTC, written answers, the answer to the second proposal for issue 1: The contract of the store, S1 to S13: the guesses, the clashes, the criteria and the yes.
 * <a id="ends-yes"></a>**ends-yes**, 2026-12-30 00:37 UTC, written answers, the answer to the second proposal for issue 2: Keys that end by themselves, S14 and S15, and version 2 of S1, S4, S5 and S7: the guesses, the clashes, the criteria and the yes.
+* <a id="batch-yes"></a>**batch-yes**, 2026-12-30 01:10 UTC, written answers, the answer to the second proposal for issue 3: A batch that is all or nothing, S16 and S17, and version 2 of S15: the guesses, the clashes, the criteria and the yes.

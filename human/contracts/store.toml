@@ -120,6 +120,15 @@ rust = "fn(&mut Store<D>, &[Write]) -> Result<u64, Error>"
 
 [[call]]
 on = "Store"
+name = "write_batch"
+takes = ["some writes, in their order"]
+returns = "the same as `write_timed`, but if the power goes before that, or something fails, all of them are there or none. With no writes it is the number of the last write, and nothing changes"
+errors = "Limit, Damaged, Io"
+example = "del `old:7`, then put `new:7` `anna`, in a store with the number 5: 7"
+rust = "fn(&mut Store<D>, &[Write]) -> Result<u64, Error>"
+
+[[call]]
+on = "Store"
 name = "compact"
 returns = "the number of the last write, which stays as it is, once the smaller file is safe on the disk. Keys that have ended are not in it"
 errors = "Damaged, Io"
@@ -246,3 +255,8 @@ example = "`minikv shop compact` after five writes prints `ok 5`"
 say = "minikv <dir> load"
 answer = "for each line of stdin (`put K V`, `put K V ttl SECONDS`, `del K` or `compact`) `ok N`, before it waits for the next line. Exit code 0"
 example = "the lines `put milk 2` and `del bread` in a new store print `ok 1` and `ok 2`"
+
+[[command]]
+say = "minikv <dir> batch"
+answer = "one line `ok N`, once all lines of stdin (`put K V`, `put K V ttl SECONDS` or `del K`) are safe on the disk together. N is the number of the last one. Exit code 0. Nothing, and exit code 2, if one line is wrong"
+example = "the lines `del old:7` and `put new:7 anna` in a store with the number 5 print `ok 7`"

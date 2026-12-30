@@ -22,5 +22,13 @@
   "where": "the answer to the second proposal for issue 2",
   "at": "2026-12-30T00:37Z",
   "about": "Keys that end by themselves, S14 and S15, and version 2 of S1, S4, S5 and S7: the guesses, the clashes, the criteria and the yes."
+ },
+ {
+  "id": "batch-yes",
+  "who": "simulated",
+  "tool": "written answers",
+  "where": "the answer to the second proposal for issue 3",
+  "at": "2026-12-30T01:10Z",
+  "about": "A batch that is all or nothing, S16 and S17, and version 2 of S15: the guesses, the clashes, the criteria and the yes."
  }
 ]
