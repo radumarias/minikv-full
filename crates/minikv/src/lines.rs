@@ -73,6 +73,14 @@ pub(crate) fn seconds(digits: &[u8]) -> u64 {
     digits.iter().try_fold(0u64, |all, b| all.checked_mul(10)?.checked_add(digit(b)?)).unwrap_or(0)
 }
 
+/// How many somebody wants at most, or nothing if these are no digits or make 0. A number that is too large for this computer
+/// is more than there can be.
+// rule: S27 v1
+pub(crate) fn limit(digits: &[u8]) -> Option<usize> {
+    let add = |all: usize, b: &u8| b.is_ascii_digit().then(|| all.saturating_mul(10).saturating_add(usize::from(b - b'0')));
+    digits.iter().try_fold(0, add).filter(|all| *all > 0)
+}
+
 /// Hands out the lines that are there, and waits only if there is none.
 pub(crate) struct Lines<R> {
     input: R,
