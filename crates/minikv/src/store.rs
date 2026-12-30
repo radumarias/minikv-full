@@ -112,8 +112,6 @@ pub struct Store<D: Disk> {
     settled: bool,
     /// A write failed, so nobody knows what is on the disk.
     failed: bool,
-    /// Tidying failed, so it isn't tried again before the file gets longer than that.
-    not_before: u64,
 }
 
 const LONG_VALUE: Error = Error::Limit("a value has at most 1,000,000 bytes");
@@ -167,7 +165,7 @@ impl<D: Disk> Store<D> {
     /// Reads and checks everything, and makes it safe, because what is shown has to stay. Changes no file.
     // rule: S1 v2, S8 v1
     pub fn open(disk: D) -> Result<Self, Error> {
-        let mut store = Store { disk, found: Found::nothing(), settled: false, failed: false, not_before: 0 };
+        let mut store = Store { disk, found: Found::nothing(), settled: false, failed: false };
         store.look()?;
         Ok(store)
     }
@@ -321,7 +319,7 @@ impl<D: Disk> Store<D> {
     fn tidy_with(&mut self, entries: &[Entry]) -> Result<bool, Error> {
         let end = self.found.now.end + entries.iter().map(Entry::len).sum::<u64>();
         // Most of the time this is all there is to do.
-        if end <= SLACK || end <= self.not_before {
+        if end <= SLACK || end <= self.found.not_before {
             return Ok(false);
         }
         let latest: Latest = entries.iter().map(|entry| (entry.key, *entry)).collect();
@@ -331,7 +329,7 @@ impl<D: Disk> Store<D> {
         match self.replace(&latest, self.number() + entries.len() as u64) {
             // The old file is still there, if nobody but the disk says so.
             Err(Error::Io(_)) if self.is_file_the_same()? => {
-                self.not_before = self.found.now.end + SLACK;
+                self.found.not_before = self.found.now.end + SLACK;
                 return Ok(false);
             }
             other => other?,

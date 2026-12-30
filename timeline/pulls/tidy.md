@@ -12,6 +12,6 @@ A write that would make the file too big makes a new file with everything that i
 
 **The cost:** a `load` with a million lines that overwrites a hundred thousand keys again and again took 1.0 seconds and left 135 MB. It takes 2.1 seconds and leaves 25 MB now.
 
-**Failed attempts:** 0.
+**Failed attempts:** 1. All checks and hidden tests were green, but the review found that a store that stays open let its files get far too big after its tidying had failed once: it waited for a certain length of the file, also when that file was long gone. Now that belongs to the file and is forgotten with it.
 
 **Undo:** there is no flag, because the user wants it from now on, without settings. The files are the ones that earlier versions know, so each of them can go on with a tidied store as before.

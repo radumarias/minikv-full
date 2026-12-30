@@ -31,7 +31,7 @@ So at any moment either both pages are whole, or one is being written, and then 
 
 Before the records are added, `Store::tidy_with` works out how long the file would get, and how long it would be after a `compact`. If the first is more than twice the second and 2,000,000 bytes, nothing is added. Instead a new file gets everything that is there after the write, and takes the place of the old one in one step. So the old file is untouched until the write is safe in the new one, a batch is whole or not there, and a program that is killed meanwhile doesn't leave a longer file than before. The number goes on as if the records had been added.
 
-If the new file can't be made and the old one is still in its place, the records are added to the old one after all, and this store tries again only after 2,000,000 more bytes. Damage is no reason to go on: it is told. `compact` uses the same `Store::replace`, without anything to write.
+If the new file can't be made and the old one is still in its place, the records are added to the old one after all, and this store tries again only after 2,000,000 more bytes. That belongs to this one file (`Found::not_before`), so it is forgotten as soon as a new file takes its place, whoever made that. Damage is no reason to go on: it is told. `compact` uses the same `Store::replace`, without anything to write.
 
 To know the length after a `compact` without a look at every key, `Index` keeps the sum of the lengths of all records that count.
 
