@@ -385,6 +385,23 @@ fn trouble_at_every_call() {
     assert!(hit > 700, "only {hit} times something happened");
 }
 
+/// The bytes that did the damage may not be safe yet themselves.
+// rule: S22 v1
+#[test]
+fn damage_that_only_just_happened() {
+    let mut lived = Lived::default();
+    (1..=5).for_each(|n| lived.put(&format!("key{n}"), "value"));
+    for seed in 0..20 {
+        let mut disk = copy(&lived.disk);
+        let at = lived.bytes().len() as u64 - 1;
+        disk.write(DATA, at, b"?").unwrap();
+        let damaged = disk.bytes(DATA).unwrap();
+        assert_eq!(Store::repair(disk.clone()).unwrap().0.number(), 4);
+        disk.lose_power(&mut Random::new(seed));
+        assert_eq!(disk.bytes("minikv.damaged-1").unwrap(), damaged);
+    }
+}
+
 /// `repair` needs as much room as the damaged file has, and not more. Without it everything stays as it is.
 // rule: S22 v1
 #[test]
