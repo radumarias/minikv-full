@@ -104,6 +104,8 @@ struct Group {
     cut: Vec<Vec<bool>>,
     /// One message out of so many is lost.
     loss: u64,
+    /// One message out of so many is late. If many are, nobody notices soon that somebody is gone.
+    late: u64,
     questions: Vec<Question>,
     clients: Vec<Client>,
     /// When the last trouble was, and the last answer that was no `retry`.
@@ -119,7 +121,7 @@ struct Group {
 }
 
 /// Tells the story of this seed. The error says what was wrong with the group.
-// rule: N1 v1, N2 v1, N3 v1, N5 v1, N6 v1, N7 v1, N11 v1
+// rule: N1 v1, N2 v1, N3 v1, N5 v2, N6 v1, N7 v1, N11 v1
 pub fn group_story(seed: u64) -> Result<GroupTold, String> {
     let mut random = Random::new(seed);
     let count = [3, 3, 3, 5, 5, 1, 2, 4, 6, 7][random.below(10) as usize];
@@ -143,6 +145,7 @@ pub fn group_story(seed: u64) -> Result<GroupTold, String> {
         computers,
         cut: vec![vec![false; count]; count],
         loss: [10, 30, 100, 1_000_000][random.below(4) as usize],
+        late: [40, 1_000_000][random.below(2) as usize],
         questions: vec![],
         clients,
         trouble: 0,
@@ -303,7 +306,7 @@ impl Group {
         }
         let copies = if self.random.one_in(50) { 2 } else { 1 };
         for _ in 0..copies {
-            let longest = if self.random.one_in(40) { 1500 } else { 4 };
+            let longest = if self.random.one_in(self.late) { 1500 } else { 4 };
             let after = self.random.below(longest);
             self.later(after, Event::Arrive { to, from, bytes: bytes.clone() });
         }
@@ -338,7 +341,7 @@ impl Group {
             let key = self.random.below(KEYS.len() as u64) as usize;
             let number = self.questions.len();
             let is_write = self.random.one_in(self.writes);
-            let write = is_write.then(|| Some(format!("v{number}")).filter(|_| !self.random.one_in(5)));
+            let write = is_write.then(|| (!self.random.one_in(5)).then(|| format!("v{number}")));
             let after = self.clients[client].waits.last().copied();
             let question = Question { client, node, life, key, write, start: self.now, end: u64::MAX, answer: None, after };
             self.questions.push(question);
@@ -399,7 +402,9 @@ impl Group {
             self.success = self.now;
         }
         if self.clients[client].waits.is_empty() {
-            self.go_on(client, retry);
+            // Not everybody stays where the answers come from. So two nodes that both believe to lead are both asked.
+            let wanders = self.random.one_in(6);
+            self.go_on(client, retry || wanders);
         }
         Ok(())
     }

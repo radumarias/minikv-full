@@ -112,6 +112,46 @@ fn talk(nodes: &mut [Node<SimDisk>], now: &mut u64, time: u64, said: &mut Vec<Ve
     answers
 }
 
+/// Three nodes that have worked for a while, and the one that answers.
+fn three() -> (Vec<Node<SimDisk>>, u64, usize) {
+    let mut nodes: Vec<_> = (0..3).map(|n| Node::open(SimDisk::default(), n, 3, n as u64).unwrap()).collect();
+    let mut now = 0;
+    talk(&mut nodes, &mut now, 5000, &mut vec![]);
+    (0..3).for_each(|n| nodes[n].line(1, b"put a old"));
+    let answers = talk(&mut nodes, &mut now, 1000, &mut vec![]);
+    let leader = answers.iter().find(|(_, _, text)| text.starts_with(b"ok ")).unwrap().0;
+    (nodes, now, leader)
+}
+
+/// The one that answers is cut off, and the others choose another one. For a while both believe that it is them.
+// rule: N2 v1, N3 v1, N5 v2
+#[test]
+fn an_old_leader_tells_nothing_old() {
+    let (mut nodes, mut now, old) = three();
+    let mut last = None;
+    let mut numbers = 100;
+    let start = now;
+    while now < start + 5000 {
+        now += 5;
+        numbers += 1;
+        nodes[old].line(numbers, b"get a");
+        (0..3).filter(|n| *n != old).for_each(|n| nodes[n].line(numbers, b"put a new"));
+        for n in 0..3 {
+            for out in nodes[n].work(now).unwrap() {
+                match out {
+                    Out::Send(to, bytes) if n != old && to != old => nodes[to].message(n, &bytes),
+                    Out::Answer(_, text) if n != old && text.starts_with(b"ok ") => last = last.or(Some(now)),
+                    Out::Answer(number, text) if n == old && text != b"retry" => {
+                        assert!(number < 110, "{:?} without the others, and they have worked since {last:?}", String::from_utf8(text));
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    assert!(last.unwrap() < start + 3000, "the others work soon");
+}
+
 // rule: N12 v1, N8 v1
 #[test]
 fn bytes_that_no_node_could_have_sent() {
@@ -194,7 +234,7 @@ fn damage_is_never_answered_from() {
     panic!("nobody noticed the damage");
 }
 
-// rule: N1 v1, N2 v1, N3 v1, N5 v1, N6 v1, N7 v1, N11 v1
+// rule: N1 v1, N2 v1, N3 v1, N5 v2, N6 v1, N7 v1, N11 v1
 #[test]
 fn stories_of_groups() {
     let told: Vec<_> = std::thread::scope(|scope| {

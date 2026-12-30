@@ -36,7 +36,7 @@ fn all_are_there(group: &Group, count: usize) {
     assert_eq!(send_all(group, &gets), right);
 }
 
-// rule: N1 v1, N2 v1, N5 v1
+// rule: N1 v1, N2 v1, N5 v2
 #[test]
 fn the_example_of_the_user() {
     let mut group = Group::started(3);
@@ -102,7 +102,7 @@ fn the_edges_of_lines() {
     assert_eq!(group.ask(0, "get a").unwrap(), "value 1");
 }
 
-// rule: N3 v1, N5 v1
+// rule: N3 v1, N5 v2
 #[test]
 fn with_too_few_nodes_there_is_only_retry() {
     let mut group = Group::new(3);
@@ -137,8 +137,24 @@ fn a_node_that_was_away_catches_up() {
     all_are_there(&group, 1000);
 }
 
+/// All nodes start again at once with files that aren't small. The promise is for the release build, and this one is slower.
+// rule: N5 v2, N6 v1
+#[test]
+fn a_restart_with_many_writes() {
+    let mut group = Group::started(3);
+    let lines: Vec<String> = (0..300_000).map(|n| format!("put key{n} {n:0100}")).collect();
+    let answers = send_all(&group, &lines);
+    // If another one began to lead in between, what it missed says `retry`.
+    let stored = answers.iter().filter(|a| a.starts_with("ok ")).count();
+    assert!(stored > 1000, "{stored}");
+    let last = answers.iter().rposition(|a| a.starts_with("ok ")).unwrap();
+    (0..3).for_each(|n| group.kill(n));
+    (0..3).for_each(|n| group.start(n));
+    assert_eq!(group.ask_all(&format!("get key{last}")).1, format!("value {last:0100}"));
+}
+
 /// A node that slept through a change of who answers must not say something old when it wakes up.
-// rule: N2 v1, N5 v1
+// rule: N2 v1, N5 v2
 #[test]
 fn a_node_that_was_asleep() {
     let group = Group::started(3);
@@ -485,7 +501,7 @@ fn damaged_files_end_a_node() {
     assert_eq!(ends(group.take(n)), (3, String::new()));
 }
 
-// rule: N11 v1, N5 v1
+// rule: N11 v1, N5 v2
 #[test]
 fn a_disk_without_room() {
     let mut group = Group::new(3);
