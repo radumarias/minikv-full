@@ -135,7 +135,7 @@ there. The files of this node stay as they are";
     /// A node with an empty folder may have voted and stored something in an earlier life. The others know everything that
     /// matters of it: which terms there were, and how long a log can be of which more than half have everything. So it asks them
     /// before it does anything.
-    // rule: N5 v1, N7 v1
+    // rule: N5 v2, N7 v1
     pub(super) fn join(&mut self) {
         if self.journal.state.joined {
             return;

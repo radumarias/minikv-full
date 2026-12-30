@@ -38,7 +38,7 @@ impl<D: Disk> Node<D> {
     }
 
     /// Without more than half of the others nobody gets an answer.
-    // rule: N3 v1, N5 v1
+    // rule: N3 v1, N5 v2
     pub(super) fn see_who_is_there(&mut self) {
         let there = self.others().filter(|n| !self.is_past(self.peers[*n].heard, LONELY)).count();
         if there + 1 < self.most() {

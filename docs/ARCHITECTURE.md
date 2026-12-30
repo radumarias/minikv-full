@@ -1,6 +1,6 @@
 # How the parts fit together
 
-The [contract](../human/contracts/store.md) says what holds. This page says where it is done. The lines `// rule: ...` in the code lead back to the rules, and [RULES.md](RULES.md) has them in a table.
+The contracts say what holds: the one of the [store](../human/contracts/store.md) and the one of the [nodes](../human/contracts/nodes.md). This page says where it is done. The lines `// rule: ...` in the code lead back to the rules, and [RULES.md](RULES.md) has them in a table.
 
 ```mermaid
 flowchart TD
@@ -16,6 +16,14 @@ flowchart TD
   layout --> checksum[checksum.rs]
   store -. uses a Disk .-> folder
   store -. uses a Disk .-> sim[testkit: a disk that fails on purpose]
+  commands --> network[network.rs, connections.rs: threads and sockets]
+  network --> nodes[nodes.rs: what a node does with what it hears]
+  nodes --> meeting[nodes/meeting.rs: who is there, in which life]
+  nodes --> voting[nodes/voting.rs: who leads]
+  nodes --> writing[nodes/writing.rs: how writes get to all]
+  nodes --> clients[nodes/clients.rs: lines, and those who wait]
+  nodes --> journal[nodes/journal.rs: the log and the state on the disk]
+  journal --> store
 ```
 
 ## A write
@@ -49,6 +57,26 @@ The moment of the end stands in the record of the `put`, so it is written, check
 
 A record without an end looks as it did before there were ends. So the files change only for who uses them.
 
+## A group of nodes
+
+`nodes.rs` and what is in `nodes/` decide everything, and touch no network and no clock. Whoever holds a `Node` hands in lines and messages and calls `work` with the time. `work` does everything that has to be done, saves it in one step, and only then gives back what has to go out. So nothing that a node promises ever leaves it before it is safe, and the simulation runs the same code as the program.
+
+**Who leads.** The nodes choose one of them for a term, which is a number that only goes up. It takes the votes of more than half, and each node votes once in a term. Nobody votes for a node whose log ends before its own. Before a node really asks for votes, it asks whether it would get them. So one that was cut off for a while doesn't disturb the others when it comes back.
+
+**A write.** The one that leads adds it to its log and sends it to the others. Once more than half of the nodes have it on their disks, together with a write of the present term, it is decided. Then it is carried out and gets its `ok`. The first write of each term says only that the term began, and gets no number.
+
+**A `get`.** It has its place behind the last write that was in the log when it came, and before the next one. The answer waits until that write is decided, and until more than half have answered a question that was sent after the `get` came. So a node that only believes that it leads can't answer. No clock is involved.
+
+**What is on the disk.** `journal.rs` keeps each write of the log and the state of the node as keys in a store of its own, the file `minikv.node`. A save is one `write_batch`, so it is there whole or not at all. The table in memory says for each key where its last `put` is in the log. The values stay on the disk.
+
+**Everybody knows the same.** Each write in the log has a checksum of everything up to it. Two logs are the same up to a place if the checksums there are the same. That is also how a node finds out that another one has another history.
+
+**A folder that was lost.** A node says in each of its messages in which life it is, and nobody listens to an earlier one. A node with an empty folder asks all others first. They stop to count what it said before, and tell it their newest term and how far they promised to have the log. It takes over the highest term, without a vote in it, and keeps the longest log as its floor: it votes for nobody who ends before that, and doesn't lead before it has got there itself. So a write that needed the lost folder to be decided is safe, because the others that had it are among those that were asked. If nobody has ever seen this node, it is new, and more than half are enough to begin.
+
+[Nodes.tla](../tla/Nodes.tla) is a model of all this. The checker goes through every order of events with three nodes, two terms, two writes and one lost folder. With a mistake in it (`Mistake` in Nodes.cfg) it finds a write that is lost, two that lead at once, or a `get` that shows something old.
+
+**The threads.** One thread holds the node and its files, takes everything that has come in, and calls `work` once for all of it. So many clients share one wait for the disk. Each other node has a thread that sends, with a short queue: what doesn't fit is dropped, because the node sends it again if it still matters. Each client has a thread that reads and one that writes. What one client can have waiting is limited, so one that reads nothing only stops itself.
+
 ## How it is tested
 
 | Where | What |
@@ -59,4 +87,7 @@ A record without an end looks as it did before there were ends. So the files cha
 | `ends.rs`, `crates/minikv/tests/old` | keys that end, with a clock that the test moves and with the real one, and stores that the first version wrote, one of them killed |
 | `batch.rs` | a batch that is killed, fails or loses its power at every call, wrong lines, and others who look at the same time |
 | `tidy.rs` | the size of the files at every moment, trouble at every call of a write that tidies, no room, damage, and big stores of versions that didn't tidy |
+| `nodes_by_calls.rs`, `crates/testkit/src/group.rs`, `dst nodes` | whole groups in one program, from a seed: messages that are lost, late and repeated, kills, sleep, cuts, disks that fail, lost power and lost folders. All answers have to fit one order (`order.rs`), and there has to be an answer within 10 seconds |
+| `nodes.rs`, `program/group.rs` | real nodes on one computer: `kill -9`, `kill -STOP`, lost folders, clients that behave badly, what is typed wrong, damage and a full disk |
+| `tla/Nodes.tla`, `fuzz/fuzz_targets/nodes.rs` | the model, and any lines and bytes for one node |
 | `commands.rs`, `trouble.rs`, `speed.rs` | the real program: what it prints, `kill -9`, ten at once, a full disk, a hundred thousand keys |

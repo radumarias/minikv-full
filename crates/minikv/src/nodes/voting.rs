@@ -14,7 +14,7 @@ const ASK: u64 = 200;
 impl<D: Disk> Node<D> {
     /// Nobody leads, so this node asks the others for their votes. First it only asks whether it would get them, and changes nothing.
     /// Otherwise one that was cut off for a while would come back with a high term and stop the one that leads.
-    // rule: N5 v1
+    // rule: N5 v2
     pub(super) fn stand(&mut self) {
         self.stand_later(LEAST, MOST);
         self.role = Role::Follows;
@@ -35,7 +35,7 @@ impl<D: Disk> Node<D> {
     }
 
     /// Asks those that haven't said yes, now and again, because messages get lost.
-    // rule: N5 v1
+    // rule: N5 v2
     pub(super) fn ask_again(&mut self) {
         let Role::Stands { trial, voices } = self.role else { return };
         if self.now < self.asks_at {

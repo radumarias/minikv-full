@@ -58,12 +58,12 @@ fn understand(line: &[u8]) -> Result<Said<'_>, &'static str> {
     if let Some(key) = line.strip_prefix(b"get ") {
         return parse(&[b"del ", key].concat()).map(|_| Said::Get(key));
     }
-    match parse(line) {
-        Ok(Line::Write(Write::Plain(change))) => Ok(Said::Write(change)),
-        Ok(Line::Write(Write::PutFor(..))) => Err("a node can't store a value for some time only"),
-        Ok(Line::Compact) => Err("a node knows no `compact`"),
-        Err("it isn't `put K V`, `put K V ttl SECONDS`, `del K` or `compact`") => Err("it isn't `put K V`, `del K` or `get K`"),
-        Err(what) => Err(what),
+    if !line.starts_with(b"put ") && !line.starts_with(b"del ") {
+        return Err("it isn't `put K V`, `del K` or `get K`");
+    }
+    match parse(line)? {
+        Line::Write(Write::Plain(change)) => Ok(Said::Write(change)),
+        _ => Err("a node can't store a value for some time only"),
     }
 }
 

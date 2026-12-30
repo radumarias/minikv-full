@@ -169,7 +169,7 @@ impl<D: Disk> Journal<D> {
     }
 
     /// Goes through all writes once, in their order. There can be very many, so another thread makes the table meanwhile.
-    // rule: N5 v1
+    // rule: N5 v2
     fn read_writes(&mut self) -> Result<Table, Error> {
         let (sender, pieces) = sync_channel::<Vec<Step>>(8);
         let writes = self.state.decided;

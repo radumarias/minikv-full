@@ -120,8 +120,11 @@ pub(crate) fn hold(dir: &Path, alone: bool) -> io::Result<File> {
 /// Runs the node with this ID until somebody stops the program or there is trouble.
 // rule: N1 v1, N11 v1, N12 v1
 pub(crate) fn run(dir: &Path, id: usize, list: Vec<String>) -> Result<(), Error> {
-    let door = TcpListener::bind(&list[id]).map_err(|e| refused(format!("can't listen on {}: {e}", list[id])))?;
+    let listen = || TcpListener::bind(&list[id]).map_err(|e| refused(format!("can't listen on {}: {e}", list[id])));
+    // If that isn't possible, nothing is made. But nobody should connect and wait while a node reads its files.
+    drop(listen()?);
     let (mut node, _held) = own(dir, id, &list)?;
+    let door = listen()?;
     let shared = Arc::new(Shared {
         id,
         start: Instant::now(),
@@ -215,7 +218,7 @@ fn tell_people(node: &Node<Folder>, shared: &Shared) {
 }
 
 /// Sends another node what there is for it, over one connection after the other.
-// rule: N5 v1, N6 v1
+// rule: N5 v2, N6 v1
 fn talk_to(shared: &Shared, to: usize, messages: &Receiver<Vec<u8>>) {
     loop {
         if let Ok(stream) = reach(shared, to) {
