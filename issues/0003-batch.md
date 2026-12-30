@@ -12,7 +12,7 @@ The contract: [Store](../human/contracts/store.md), once it is accepted. Until t
 
 1. **S16, S3** *Given* a store with `old:7` = `anna` and the number 1, *when* a `batch` gets the lines `del old:7` and `put new:7 anna`, *then* it prints `ok 3` and nothing else, `scan` prints only `new:7`, and the next `put` prints `ok 4`.
 2. **S16** *Given* a store, *when* a `batch` of 1000 lines is killed with `kill -9` at any moment, or the power goes at any moment, *then* all 1000 changes are there or none, also after the next commands, and the next `put` prints the number that fits.
-3. **S17** *Given* no folder `shop`, *when* `minikv shop batch` gets the lines `put a 1`, `putt b 2` and `put c 3`, or `put a 1` and `compact`, or `put a 1` and an empty line, *then* the exit code is 2, stdout stays empty and there is still no folder `shop`. And *given* a store, *then* it is the same as before, byte by byte.
+3. **S17** *Given* no folder `shop`, *when* `minikv shop batch` gets the lines `put a 1`, `putt b 2` and `put c 3`, or `put a 1` and `compact`, or `put a 1` and an empty line, *then* the exit code is 2, stdout stays empty, stderr names line 2, and there is still no folder `shop`. And *given* a store, *then* it is the same as before, byte by byte.
 4. **S17** *Given* 1000 lines with 1,000,000 bytes in all, *when* a `batch` gets them, *then* it prints one `ok` and all are there. *Given* 100,001 lines, *then* the exit code is 2 and nothing changed.
 5. **S17, S9** *Given* a `batch` that got the lines `put a 1` and `put b 2` and whose stdin stays open, *when* somebody says `put c 3` and `scan`, *then* they answer at once, with `ok 1` and only `c`. Once stdin ends, the `batch` prints `ok 3`.
 6. **S16, S9** *Given* a `batch` again and again that moves a value from `a` to `b` or back, *when* others `scan` at the same time, *then* each `scan` shows exactly one of the two.
@@ -33,5 +33,5 @@ What the user didn't say and the proposal fills in. The most expensive one comes
 6. **Earlier versions can't read a store after a `batch` with more than one line,** and say that it is damaged, until this version has made a `compact`. Older stores work here without a step by hand.
 7. **It stops at the first wrong line** with exit code 2 and the number of that line on stderr, also if stdin hasn't ended yet.
 8. **Lines with the same key are fine.** They are carried out in their order, and the last one counts.
-9. **A `batch` without any line is no mistake.** It prints `ok N` with the number as it was, and makes the folder if it is missing, as `load` does.
+9. **A `batch` without any line is no mistake.** It prints `ok N` with the number as it was, and makes the folder if it is missing, as `load` does. *The person left the folder open.*
 10. **The time of a `ttl` begins when the whole `batch` is carried out,** and not when its line comes.
