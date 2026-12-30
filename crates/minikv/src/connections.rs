@@ -454,6 +454,18 @@ mod tests {
         assert!(right > 60, "only {right} lines were right");
     }
 
+    /// Something for a line that has so many bytes.
+    fn random_part(random: &mut Random, len: usize) -> Vec<u8> {
+        let room = [LONGEST, 1_000_000, 1_000_000 + len, LONGEST + 40_000, LONGEST_SWAP][random.below(5) as usize];
+        let many = (room + 12).saturating_sub(len + random.below(24) as usize);
+        match random.below(12) {
+            0 | 1 => vec![b'0'; many],
+            2 => vec![b'v'; many],
+            3 => vec![b'0'; random.below(20) as usize],
+            n => [" ttl ", " ttl ", " ttl ", " ", "ttl", "5", "1000000000", "v"][n as usize - 4].as_bytes().to_vec(),
+        }
+    }
+
     /// A line at random, most often about as long as lines may be. It has the words and the signs on which it depends what it means.
     fn random_line(random: &mut Random) -> Vec<u8> {
         let begins = ["swap ", "del ", "get ", "putt ", ""];
@@ -468,14 +480,7 @@ mod tests {
         line.extend(if random.one_in(5) { &b""[..] } else { b" " });
         let value = line.len();
         for _ in 0..random.below(9) {
-            let room = [LONGEST, 1_000_000, 1_000_000 + line.len(), LONGEST + 40_000, LONGEST_SWAP][random.below(5) as usize];
-            let many = (room + 12).saturating_sub(line.len() + random.below(24) as usize);
-            match random.below(12) {
-                0 | 1 => line.extend(vec![b'0'; many]),
-                2 => line.extend(vec![b'v'; many]),
-                3 => line.extend(vec![b'0'; random.below(20) as usize]),
-                n => line.extend([" ttl ", " ttl ", " ttl ", " ", "ttl", "5", "1000000000", "v"][n as usize - 4].as_bytes()),
-            }
+            line.extend(random_part(random, line.len()));
         }
         // Few lines are right by chance, and hardly any with very many zeros.
         if random.one_in(4) {
