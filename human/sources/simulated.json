@@ -38,5 +38,13 @@
   "where": "the answer to the second proposal for issue 4",
   "at": "2026-12-30T01:45Z",
   "about": "The files stay small by themselves, S18 and S19, version 2 of S12 and version 3 of S15: the guesses, the clashes, the criteria and the yes."
+ },
+ {
+  "id": "nodes-yes",
+  "who": "simulated",
+  "tool": "written answers",
+  "where": "the answer to the third proposal for issue 5",
+  "at": "2026-12-30T04:30Z",
+  "about": "The same store on several computers, a new page with N1 to N12: the guesses, the clashes, the criteria and the yes."
  }
 ]

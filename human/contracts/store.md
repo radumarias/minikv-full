@@ -2,7 +2,7 @@
 
 # Store
 
-Page version 4. Part of the [contracts](CONTRACTS.md). Builds on nothing.
+Page version 5. Part of the [contracts](CONTRACTS.md). Builds on nothing.
 
 ## 1. Goal
 
@@ -163,6 +163,7 @@ classDiagram
 ## 4. Constraints
 
 * The folder holds two files: `minikv.data` with everything in it, and `minikv.txt`, which says in a sentence for people what this folder is. A third one, `minikv.new`, is there while `compact` runs or another command tidies, or is left over from one that was cut short. It never counts, and the next command that writes something takes it away. Other files in the folder are left alone.
+* All of this is about a folder that doesn't belong to a node. If there is a file `minikv.node` in it, it does, and [Nodes](nodes.md#n9) says what the commands do there.
 * A new store appears in one step: `minikv.data` is made whole under the name `minikv.new`, and gets its real name once it is safe. Then comes `minikv.txt`, and only when that is safe too, the first `ok`. So if `minikv.txt` is there and `minikv.data` is not, then `minikv.data` was lost, and that is damage. If only `minikv.txt` is missing, the next write makes it again.
 * `minikv.data` starts with two pages of 4096 bytes. Each says the number of the last write, where the data ends, and a checksum. They are written in turn, so a loss of power can spoil only one of them. After them comes one record behind the other. The checksum of a record covers the record and everything before it.
 * A write waits for the disk twice: first the record, then the page that says that it counts. That is how a write that was cut short can be told from a damaged one.
