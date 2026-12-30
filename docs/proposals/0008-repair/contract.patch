@@ -63,10 +63,10 @@ index a9e01bc..c29a27b 100644
  | [S12](../human/contracts/store.md#s12) A disk that fails is told | 2 | [or_never_again](../crates/minikv/src/store.rs)<br>[settle](../crates/minikv/src/store.rs)<br>[make_small](../crates/minikv/src/store.rs)<br>[replace](../crates/minikv/src/store.rs) | [all_or_none_after_every_kind_of_trouble](../crates/minikv/tests/batch.rs)<br>[a_batch_that_does_not_fit](../crates/minikv/tests/batch.rs)<br>[after_an_error_only_looking_goes_on](../crates/minikv/tests/calls.rs)<br>[an_error_at_every_point](../crates/minikv/tests/simulated.rs)<br>[stories_of_many_blows](../crates/minikv/tests/simulated.rs)<br>[limits_and_errors_of_the_call](../crates/minikv/tests/swap.rs)<br>[trouble_at_every_call](../crates/minikv/tests/swap.rs)<br>[every_kind_of_trouble_while_it_tidies](../crates/minikv/tests/tidy.rs)<br>[no_room_for_another_file](../crates/minikv/tests/tidy.rs)<br>[a_new_file_that_can_not_be_made](../crates/minikv/tests/tidy.rs)<br>[a_disk_without_room](../crates/minikv/tests/trouble.rs)<br>[answers_that_nobody_can_get](../crates/minikv/tests/trouble.rs) | [story](../crates/testkit/src/story.rs) | yes |
 diff --git a/human/changes/0008-repair.md b/human/changes/0008-repair.md
 new file mode 100644
-index 0000000..8f7f8eb
+index 0000000..964676e
 --- /dev/null
 +++ b/human/changes/0008-repair.md
-@@ -0,0 +1,57 @@
+@@ -0,0 +1,59 @@
 +> **HUMAN PART, AI-SIMULATED.** An AI plays the person here. The agent that proposed the contract put this page together from the person's written answers.
 +
 +# 8. Repair
@@ -104,15 +104,17 @@ index 0000000..8f7f8eb
 +| 1. S14 says that an older value doesn't come back | "(a). The store is exactly as it was right after write N, so `a` may be `1` again. Only `repair` can bring an older value back." | S21, and the constraint about the clock |
 +| 2. Other rules that promise something for good | "(b), one sentence in S21: what `repair` takes back is taken back for every other rule too." | S21 |
 +| 3. A `minikv.repair` that is left over, and the size of the files | "(a): the next command that writes takes `minikv.repair` away, so that the files don't keep growing, and a running `repair` is the exception. See also guess 5: as much free room as the data, not twice." | S18, and the constraints about the files and the room |
-+| 4. What isn't said plainly: it could be that a write counts although its value was replaced, that one without its `ok` can be kept, or that nobody can see how many are lost | "(a), say it plainly." | All three stand in S21 now |
++| 4. The page of the nodes says that a damaged node gets everything back with an empty folder. That is true only while all the others are there | "(a), say it plainly." And later: "For a group of one node, or when more than half of the nodes are damaged at once, there is nobody to get it from. My answer: that stays out of scope, but say it plainly on the page of the nodes: such a group can't be brought back by this." | A constraint of the nodes, and what is out of scope there |
 +| 5. When `repair` refuses a store of an earlier version | "(a). If you can't tell for sure, 3 is better than a guess, and nothing changes. Write these cases down where people read it, and that a `compact` while the store is fine helps." | S21 lists the cases |
-+| 6. A store in which only the two pages are damaged | "(a), `ok 10`: all writes are there, so keep them all." | S21, as it was |
++| 6. The 43 bytes behind the two pages are damaged, and all writes are there | "(a), `ok 10`: all writes are there, so keep them all." And later: "if only they are damaged, and all writes are there and the pages still say the number, it is `ok 10`, and nothing is lost. They are a note of yours, no write of mine. If more is damaged, so that you can't tell for sure, 3 is right." | S21, and criterion 5 |
 +
 +"What you left to the builder: either is fine, as long as nothing that was put aside is ever overwritten."
 +
 +"The three older tests may ask whether an earlier version can go on with the files, instead of comparing bytes. Leave everything else in them as it is."
 +
-+To the criteria: "1: \"nothing on stderr\" is not what I mean. On stdout only `ok 6`, and a line on stderr that says what was lost. The rule that stderr stays empty with exit code 0 gets this one exception. 6: for an empty folder, a folder without a store, or none: exit code 3, nothing on stdout, and nothing is made. A store without damage: as you wrote it. The others say what I mean. If guess 5 changes how you do it, 7 still holds."
++To the criteria: "1: \"nothing on stderr\" is not what I mean. On stdout only `ok 6`, and a line on stderr that says what was lost. The rule that stderr stays empty with exit code 0 gets this one exception. 6: for an empty folder, a folder without a store, or none: exit code 3, nothing on stdout, and nothing is made. A store without damage: as you wrote it. The others say what I mean. If guess 5 changes how you do it, 7 still holds." And later: "Put the second point into a criterion: ten `put`, then one byte of the 43 is changed, and `repair` prints `ok 10`, and `scan` shows what it showed before."
++
++The agent had taken clash 4 for something else at first, and had put three more things into S21: that a damaged write is the end also if its value was replaced later, that one without its `ok` can be kept, and that the line on stderr says so if nobody can see what is lost. "What you wrote into S21 instead is fine too and can stay."
 +
 +## Acceptance criteria
 +
@@ -120,7 +122,7 @@ index 0000000..8f7f8eb
 +2. **S21** *Given* a new store, a `load` with ten lines and three more `put`, *when* `minikv.data` is cut short in the middle of the seventh value, *then* `repair` prints `ok 6`. *When* a byte of the first value is changed instead, *then* it prints `ok 0`, `scan` prints nothing, and the next `put` prints `ok 1`.
 +3. **S21, S16** *Given* `put a 1`, a `batch` with `put a 2`, `put b 2` and `put c 2`, and `put d 1`, *when* a byte of the value of `c` is changed, *then* `repair` prints `ok 1` and `scan` shows only `a` with `1`.
 +4. **S21, S22** *Given* a store after `put a 1`, `put a 2`, `put b 1`, `compact`, and then `put c 1`, `put a 3` and `put d 1`, *when* a byte of the value `3` is changed, *then* `repair` prints `ok 4` and `scan` shows `a` with `2`, `b` with `1` and `c` with `1`. *When* a byte of the value of `b` is changed instead, *then* `repair` prints nothing on stdout, says something on stderr, ends with 3, and every file is as it was.
-+5. **S21** *Given* a store with ten writes, *when* the first 8192 bytes of `minikv.data` are overwritten with zeros, *then* `repair` prints `ok 10`, and `scan` shows what it showed before.
++5. **S21** *Given* a store with ten writes, *when* the first 8192 bytes of `minikv.data` are overwritten with zeros, *then* `repair` prints `ok 10`, and `scan` shows what it showed before. *Given* ten `put`, *when* one byte of the 43 behind those 8192 is changed, *then* `repair` prints `ok 10`, too, and `scan` shows what it showed before.
 +6. **S22** *Given* a damaged store that `repair` has brought back, *when* it is damaged and repaired once more, *then* `minikv.damaged-1` and `minikv.damaged-2` hold the damaged files byte for byte, also after a `compact` and more writes. *Given* a store without damage, *then* `repair` prints `ok` with the last number, nothing on stderr, and no file is made or changed. *Given* an empty folder, a folder without a store, or none, *then* it prints nothing on stdout, ends with 3, and nothing is made. *Given* the folder of a node, *then* it ends with 3 and changes nothing.
 +7. **S22** *Given* a damaged store, *when* `repair` is killed, or the power goes, or the disk refuses something or is full, at any moment, *then* `minikv.data` is the damaged one, byte for byte, or the store is repaired, the next `repair` prints the same `ok N` as one that wasn't disturbed, and there is only one `minikv.damaged-` file.
 +8. **S21, S14, S15** *Given* `put a 1`, `put b 1 ttl 2` and `put c 1`, and 3 seconds later a changed byte in the value of `c`, *then* `repair` prints `ok 2` and `scan` shows only `a`. *Given* a store of the version before this one with ten single `put`, *when* a byte of the seventh value is changed, *then* `repair` prints `ok 6`.
@@ -145,7 +147,7 @@ index 918bf0f..2ed93e4 100644
 +| [Store](store.md) | Keys and values on the disk, and the commands of `minikv` | S1 to S22 |
  | [Nodes](nodes.md) | The same store on several computers, for clients on the network | N1 to N14 |
 diff --git a/human/contracts/nodes.md b/human/contracts/nodes.md
-index cf83d4f..e05eece 100644
+index cf83d4f..f039b78 100644
 --- a/human/contracts/nodes.md
 +++ b/human/contracts/nodes.md
 @@ -2,7 +2,7 @@
@@ -179,12 +181,20 @@ index cf83d4f..e05eece 100644
  * The list has the same addresses in the same order on every node, and never changes. A node listens on its own address and on no other, also if nobody else can reach it there ([N12](#n12)).
  * The files grow with every write, also with one that replaces another. Nothing makes them small for now. A node keeps every key in memory, and about 200 bytes for each write that there ever was, but not the values. When it starts, it reads its files once.
 -* There is no flag to switch this off. The command `node` is the switch: who doesn't use it gets the same answers and the same files as before. For `swap` and for `ttl` the line is the switch, which got `error` before. Going back is possible with a client that reads what is there, or with `scan` in the folder of a stopped node, and a `load` into an ordinary store. The times of the keys are lost then.
-+* There is no flag to switch this off. The command `node` is the switch: who doesn't use it gets the same answers and the same files as before. For `swap` and for `ttl` the line is the switch, which got `error` before. `repair` is for ordinary stores only: a node whose folder is damaged starts again with an empty one, as [N7](#n7) says. Going back is possible with a client that reads what is there, or with `scan` in the folder of a stopped node, and a `load` into an ordinary store. The times of the keys are lost then.
++* There is no flag to switch this off. The command `node` is the switch: who doesn't use it gets the same answers and the same files as before. For `swap` and for `ttl` the line is the switch, which got `error` before. `repair` is for ordinary stores only. A node whose folder is damaged starts again with an empty one and gets everything back, but only while all the others are there, as [N7](#n7) says. Going back is possible with a client that reads what is there, or with `scan` in the folder of a stopped node, and a `load` into an ordinary store. The times of the keys are lost then.
  * Later changes may make the files smaller or let nodes pass lines on to each other. What a client sees now stays right then.
  
  ## 5. When things fail
+@@ -128,6 +128,6 @@ classDiagram
+ * Telling whether the clock of a computer is right, or setting it.
+ * Doing a write at most once although the client sends it again. A `put` that is sent again after `retry` can count twice, and in between somebody else may have written the same key. A `swap` can count twice only if somebody has stored OLD again in between.
+ * A `swap` from a value with a space in it. In a line OLD can't have one, so on a node such a value can be stored by a `swap`, but not replaced by one.
+-* A group in which more than half of the folders were lost, or in which half or more are gone for good. The folders that are left can be read with `scan`.
++* A group in which more than half of the folders were lost, or in which half or more are gone for good. The folders that are left can be read with `scan`. The same holds for folders that are damaged: if the only node of a group is damaged, or more than half of the nodes at once, there is nobody from whom they could get everything back. Such a group can't be brought back by an empty folder, and `repair` doesn't work there either.
+ * An older copy of a node's folder that somebody puts back. That can't be told from the right one, and answers may be wrong then. An empty folder is the way to go.
+ * Computers whose disk says that something is safe when it isn't.
 diff --git a/human/contracts/store.md b/human/contracts/store.md
-index 8d43aac..46bb845 100644
+index 8d43aac..c2d4898 100644
 --- a/human/contracts/store.md
 +++ b/human/contracts/store.md
 @@ -2,11 +2,11 @@
@@ -280,10 +290,10 @@ index 8d43aac..46bb845 100644
 -  *Depends on:* [S1 v2](#s1), [S2 v1](#s2), [S3 v1](#s3), [S4 v2](#s4), [S7 v2](#s7), [S8 v1](#s8), [S9 v1](#s9), [S14 v1](#s14)
 +  *Depends on:* [S1 v3](#s1), [S2 v1](#s2), [S3 v2](#s3), [S4 v2](#s4), [S7 v2](#s7), [S8 v1](#s8), [S9 v1](#s9), [S14 v1](#s14)
 +* <a id="s21"></a>**S21 v1 Repair brings back the last sure moment.** `repair` on a damaged store ([S11](#s11)) finds the first write that can't be read any more, and makes the store exactly what it was right after the write before it, number N. It prints `ok N` with exit code 0, and says on stderr in one line which writes are lost, as far as that can still be seen, and where the damaged file is. Then every command works again. All writes after N are gone from the store, also those that could still be read and those that had their `ok`, and the next write gets the number N + 1. What `repair` takes back is taken back for every other rule of this page, too. So a key can have an older value again, or be there again after a `del`, also if the later value had a time, and only `repair` can do that.
-+  A write that can't be read any more is the end, also if its value was replaced or deleted later. A `batch` is kept whole or not at all, so N is never the number of a write inside one. A write that is there whole is kept also if it never got its `ok`. If the first write of all is damaged, it prints `ok 0`, and the store is empty. If only places are damaged that belong to no write, like the two pages at the beginning, every write is kept, and the line on stderr says so. If it can't be seen any more whether there were writes behind the last one that is there, it says that. A key that was put with `ttl` still ends at its own moment ([S14](#s14)).
++  A write that can't be read any more is the end, also if its value was replaced or deleted later. A `batch` is kept whole or not at all, so N is never the number of a write inside one. A write that is there whole is kept also if it never got its `ok`. If the first write of all is damaged, it prints `ok 0`, and the store is empty. If only places are damaged that belong to no write, every write is kept, and the line on stderr says so. Such places are the two pages at the beginning, and the 43 bytes behind them, which say what number the store had when the file was made. If it can't be seen any more whether there were writes behind the last one that is there, it says that. A key that was put with `ttl` still ends at its own moment ([S14](#s14)).
 +  If `repair` can't tell for sure what the store was after some write, or which number this write had, it prints nothing on stdout, says so on stderr, ends with exit code 3 and changes no file. That is so
 +  if the damaged place is in what a `compact`, or a command that made the files small by itself, had left, because the older values are gone since then;
-+  if the first 43 bytes behind the two pages are damaged, which say what number the store had when the file was made;
++  if those 43 bytes are damaged, and so much else that the number can't be found out from the pages and the writes;
 +  if `minikv.data` is gone;
 +  and, in a file that an earlier version has made, if the damaged place is in front of what was written last, and the file was cut short there, or more than one write is damaged, or the damage is in the first `load` of the store or in the first writes behind a `compact`. A `compact` with this version, while the store is fine, makes a new file, and then this last case is over for good.
 +  *Depends on:* [S1 v3](#s1), [S3 v2](#s3), [S11 v2](#s11), [S13 v2](#s13), [S14 v1](#s14), [S16 v1](#s16)
