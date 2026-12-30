@@ -2,3 +2,4 @@
 {"part": "ends-on-nodes", "attempt": 2, "at": "2026-12-30T11:51:44Z", "seconds": 269, "built": true, "passed": 318, "failed": [], "highest_complexity": 10, "ok": true}
 {"part": "ends-on-nodes", "attempt": 3, "at": "2026-12-30T12:22:24Z", "seconds": 279, "built": true, "passed": 321, "failed": [], "highest_complexity": 10, "ok": true}
 {"part": "ends-on-nodes", "attempt": 4, "at": "2026-12-30T12:50:32Z", "seconds": 263, "built": true, "passed": 321, "failed": ["complexity"], "highest_complexity": 11, "ok": false}
+{"part": "ends-on-nodes", "attempt": 5, "at": "2026-12-30T13:03:27Z", "seconds": 269, "built": true, "passed": 322, "failed": [], "highest_complexity": 10, "ok": true}
