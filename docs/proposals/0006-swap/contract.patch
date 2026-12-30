@@ -40,10 +40,10 @@ index ee8d1d9..8e00752 100644
  | [S12](../human/contracts/store.md#s12) A disk that fails is told | 2 | [or_never_again](../crates/minikv/src/store.rs)<br>[settle](../crates/minikv/src/store.rs)<br>[make_small](../crates/minikv/src/store.rs)<br>[replace](../crates/minikv/src/store.rs) | [all_or_none_after_every_kind_of_trouble](../crates/minikv/tests/batch.rs)<br>[a_batch_that_does_not_fit](../crates/minikv/tests/batch.rs)<br>[after_an_error_only_looking_goes_on](../crates/minikv/tests/calls.rs)<br>[an_error_at_every_point](../crates/minikv/tests/simulated.rs)<br>[stories_of_many_blows](../crates/minikv/tests/simulated.rs)<br>[every_kind_of_trouble_while_it_tidies](../crates/minikv/tests/tidy.rs)<br>[no_room_for_another_file](../crates/minikv/tests/tidy.rs)<br>[a_new_file_that_can_not_be_made](../crates/minikv/tests/tidy.rs)<br>[a_disk_without_room](../crates/minikv/tests/trouble.rs)<br>[answers_that_nobody_can_get](../crates/minikv/tests/trouble.rs) | [story](../crates/testkit/src/story.rs) | yes |
 diff --git a/human/changes/0006-swap.md b/human/changes/0006-swap.md
 new file mode 100644
-index 0000000..056b3b9
+index 0000000..297d1a2
 --- /dev/null
 +++ b/human/changes/0006-swap.md
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,52 @@
 +> **HUMAN PART, AI-SIMULATED.** An AI plays the person here. The agent that proposed the contract put this page together from the person's written answers.
 +
 +# 6. Only if nobody was faster
@@ -78,8 +78,9 @@ index 0000000..056b3b9
 +|---|---|---|
 +| 1. `INTERFACE.md` says that only one hears `ok`, and with a NEW that is the same as OLD several can | "(a). If NEW is the same as OLD, that's an `ok` and a write like any other, and the sentence in the interface is meant for a NEW that is another one than OLD." | S20, which names this case now |
 +| 2. The system doesn't let anybody type a value of 1,000,000 bytes as a command | "(a). As a command it goes as far as the system lets it, and I don't need another way to give long values." | Criterion 2 |
-+| 3. Not clear from the answer. Taken for a key or an OLD with a space, for which a line has no form | "(a). As it is, no other form of the line." | N13, as it was proposed |
-+| 4. Not clear from the answer. Taken for the call `Store.swap` in a store that somebody else has written to since it was opened | "(a). I never see that with the commands, so take the simple one." | The call goes by what this store knows, like the other calls |
++| 3. On a node a value with a space in it can be stored by a `swap`, but never replaced by one | "(a). As it is, no other form of the line." And later: "That's fine, but say so under \"Out of scope\" of the nodes." | Out of scope of the nodes |
++| 4. Whether the call `Store.swap` looks at the clock for the calls after it, also if it finds nothing to change | "(a). I never see that with the commands, so take the simple one." And later: "Yes, it always does. Name `swap` in the list at `Store.get` that says when the store last looked at the clock. For example, `s` was `anna` for 2 more seconds, 3 seconds pass, and `swap s anna bob` gives back nothing: then `get s` right after it gives nothing either." | The calls `Store.swap` and `Store.get` |
++| The agent had taken 4 for the call in a store that somebody else has written to since it was opened | "What you took it for, that the call goes by what this store knows until a `refresh`, is fine too." | The call `Store.swap` |
 +
 +To the criteria: "2: the two values with 1,000,001 bytes can't be typed as a command, so say there that this part goes by the call and not by the command. The others say what I mean."
 +
@@ -117,7 +118,7 @@ index bdc3dd7..81f3ded 100644
 +| [Store](store.md) | Keys and values on the disk, and the commands of `minikv` | S1 to S20 |
 +| [Nodes](nodes.md) | The same store on several computers, for clients on the network | N1 to N13 |
 diff --git a/human/contracts/nodes.md b/human/contracts/nodes.md
-index 194e00e..662070b 100644
+index 194e00e..cda1c2b 100644
 --- a/human/contracts/nodes.md
 +++ b/human/contracts/nodes.md
 @@ -2,7 +2,7 @@
@@ -169,12 +170,13 @@ index 194e00e..662070b 100644
  * Later changes may make the files smaller or let nodes pass lines on to each other. What a client sees now stays right then.
  
  ## 5. When things fail
-@@ -113,7 +118,7 @@ classDiagram
+@@ -113,7 +118,8 @@ classDiagram
  * Adding nodes to a group, or taking them out of it.
  * Moving an ordinary store into a group. A script can `scan` it and send the lines.
  * Keys that end by themselves, `scan`, `batch` and `compact` over the network.
 -* Doing a write at most once although the client sends it again. A `put` that is sent again after `retry` can count twice, and in between somebody else may have written the same key.
 +* Doing a write at most once although the client sends it again. A `put` that is sent again after `retry` can count twice, and in between somebody else may have written the same key. A `swap` can count twice only if somebody has stored OLD again in between.
++* A `swap` from a value with a space in it. In a line OLD can't have one, so on a node such a value can be stored by a `swap`, but not replaced by one.
  * A group in which more than half of the folders were lost, or in which half or more are gone for good. The folders that are left can be read with `scan`.
  * An older copy of a node's folder that somebody puts back. That can't be told from the right one, and answers may be wrong then. An empty folder is the way to go.
  * Computers whose disk says that something is safe when it isn't.
@@ -195,7 +197,7 @@ index 26544a8..6d15076 100644
  say = "get K"
  answer = "as a line to a node: `value V`, or `none` if there is no such key, or `retry`"
 diff --git a/human/contracts/store.md b/human/contracts/store.md
-index 195dec5..e1fc9ae 100644
+index 195dec5..8d43aac 100644
 --- a/human/contracts/store.md
 +++ b/human/contracts/store.md
 @@ -2,11 +2,11 @@
@@ -220,11 +222,17 @@ index 195dec5..e1fc9ae 100644
      compact()
      refresh()
    }
-@@ -109,6 +110,7 @@ classDiagram
+@@ -104,11 +105,12 @@ classDiagram
+ |---|---|---|---|---|
+ | `Store.open` | a disk | the store, after every byte that counts was read and checked, and is safe on the disk. A folder without a store is an empty store. Changes no file. It looks at the clock once, and keys that have ended by then are not in it | Damaged, Io | open the folder `shop`: a store with 2 keys and the number 5 |
+ | `Store.number` | nothing | the number of the last write, 0 in a new store | none | after the first `put`: 1 |
+-| `Store.get` | a key | the value, or nothing if there is no such key. It goes by the moment at which this store last looked at the clock: in `open`, `refresh`, `compact` or a write | Limit, Damaged, Io | get `milk`: `2` |
++| `Store.get` | a key | the value, or nothing if there is no such key. It goes by the moment at which this store last looked at the clock: in `open`, `refresh`, `compact`, `swap` or a write | Limit, Damaged, Io | get `milk`: `2` |
+ | `Store.keys` | nothing | all keys for which `get` finds a value, sorted by their bytes | none | `bread`, then `milk` |
  | `Store.write` | some changes, in their order | the number of the last one, once all of them are safe on the disk. If the power goes before that, the first ones may be there and the rest not, but none by halves. If the file would get too big by that, a new and small one takes its place, and it is no error if only that fails | Limit, Damaged, Io | put `milk` `2`, then del `bread`, in a new store: 2 |
  | `Store.write_timed` | some writes, in their order | the same as `write`. The time of each value begins at the moment of this call | Limit, Damaged, Io | put `session` `anna` for 1800 seconds, then del `bread`, in a new store: 2 |
  | `Store.write_batch` | some writes, in their order | the same as `write_timed`, but if the power goes before that, or something fails, all of them are there or none. With no writes it is the number of the last write, and nothing changes | Limit, Damaged, Io | del `old:7`, then put `new:7` `anna`, in a store with the number 5: 7 |
-+| `Store.swap` | a key, the old value, the new value | the number of this write, once the new value is safe on the disk. Nothing if the key has another value or none at the moment of this call, and then nothing changes. Like the other calls it goes by what this store knows: what another program wrote counts after a `refresh` | Limit, Damaged, Io | `seat` is `free` in a store with the number 1. swap `seat` `free` `anna`: 2. The same with `bob` after that: nothing |
++| `Store.swap` | a key, the old value, the new value | the number of this write, once the new value is safe on the disk. Nothing if the key has another value or none at the moment of this call, and then nothing changes. In both cases it looks at the clock. Like the other calls it goes by what this store knows: what another program wrote counts after a `refresh` | Limit, Damaged, Io | `seat` is `free` in a store with the number 1. swap `seat` `free` `anna`: 2. The same with `bob` after that: nothing |
  | `Store.compact` | nothing | the number of the last write, which stays as it is, once the smaller file is safe on the disk. Keys that have ended are not in it | Damaged, Io | after 1000 writes of the same key: 1000, and the file holds that key once |
  | `Store.refresh` | nothing | nothing. The store has caught up with the clock, and with what another program wrote into the folder in the meantime | Damaged, Io | `load` waits for its next line, someone else puts `eggs`, `load` goes on: it knows `eggs` |
  | `Disk.len` | a file name | how many bytes the file has, or nothing if there is no such file | what the system says | `minikv.data`: 8230 |
@@ -274,9 +282,18 @@ index 195dec5..e1fc9ae 100644
 +* A `swap` that makes a key which isn't there, gives a time, or says which value it found.
  * Noticing that the program that writes the lines of a `batch` stopped too early. Where stdin ends, the `batch` ends.
 diff --git a/human/contracts/store.toml b/human/contracts/store.toml
-index d6e62a0..f53cbcb 100644
+index d6e62a0..e6843f2 100644
 --- a/human/contracts/store.toml
 +++ b/human/contracts/store.toml
+@@ -88,7 +88,7 @@ rust = "fn(&Store<D>) -> u64"
+ on = "Store"
+ name = "get"
+ takes = ["a key"]
+-returns = "the value, or nothing if there is no such key. It goes by the moment at which this store last looked at the clock: in `open`, `refresh`, `compact` or a write"
++returns = "the value, or nothing if there is no such key. It goes by the moment at which this store last looked at the clock: in `open`, `refresh`, `compact`, `swap` or a write"
+ errors = "Limit, Damaged, Io"
+ example = "get `milk`: `2`"
+ rust = "fn(&Store<D>, &[u8]) -> Result<Option<Vec<u8>>, Error>"
 @@ -127,6 +127,15 @@ errors = "Limit, Damaged, Io"
  example = "del `old:7`, then put `new:7` `anna`, in a store with the number 5: 7"
  rust = "fn(&mut Store<D>, &[Write]) -> Result<u64, Error>"
@@ -285,7 +302,7 @@ index d6e62a0..f53cbcb 100644
 +on = "Store"
 +name = "swap"
 +takes = ["a key", "the old value", "the new value"]
-+returns = "the number of this write, once the new value is safe on the disk. Nothing if the key has another value or none at the moment of this call, and then nothing changes. Like the other calls it goes by what this store knows: what another program wrote counts after a `refresh`"
++returns = "the number of this write, once the new value is safe on the disk. Nothing if the key has another value or none at the moment of this call, and then nothing changes. In both cases it looks at the clock. Like the other calls it goes by what this store knows: what another program wrote counts after a `refresh`"
 +errors = "Limit, Damaged, Io"
 +example = "`seat` is `free` in a store with the number 1. swap `seat` `free` `anna`: 2. The same with `bob` after that: nothing"
 +rust = "fn(&mut Store<D>, &[u8], &[u8], &[u8]) -> Result<Option<u64>, Error>"
