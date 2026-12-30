@@ -1,7 +1,8 @@
 //! What a node has on its disk: its log and what it promised to the others. All of it is in a store of its own, so what that
 //! promises for a loss of power, a full disk and damage holds here too.
 //!
-//! The store holds `s` with the state, `l` with the list of addresses, and for each write in the log `w` and its place (8 bytes,
+//! The store holds `s` with the state, `d` with the place up to which everything is decided (8 bytes, little endian), `l` with the
+//! list of addresses, and for each write in the log `w` and its place (8 bytes,
 //! the largest first) with the bytes of the write. If they don't fit into one value, the rest is under `x` and the place.
 //!
 //! The bytes of a write: the term (8, little endian), what it is (1), the length of the key (2), the key, the value.
@@ -66,23 +67,19 @@ pub(crate) struct State {
     pub voted: Option<usize>,
     /// It helps nobody whose log ends before that.
     pub floor: End,
-    /// Everything up to here is decided.
-    pub decided: u64,
 }
 
 impl State {
     fn to_bytes(&self) -> Vec<u8> {
         let voted = self.voted.map_or(u64::MAX, |id| id as u64);
-        let numbers = [
-            1, self.id as u64, self.count as u64, u64::from(self.joined), self.met, self.term, voted, self.floor.term, self.floor.place,
-            self.decided,
-        ];
+        let numbers =
+            [1, self.id as u64, self.count as u64, u64::from(self.joined), self.met, self.term, voted, self.floor.term, self.floor.place];
         numbers.iter().flat_map(|n| n.to_le_bytes()).collect()
     }
 
     fn from_bytes(mut bytes: &[u8]) -> Option<State> {
         // The first number is the version of all this.
-        let &[1, id, count, joined, met, term, voted, last, floor, decided] = &numbers(&mut bytes, 10)?[..] else { return None };
+        let &[1, id, count, joined, met, term, voted, last, floor] = &numbers(&mut bytes, 9)?[..] else { return None };
         Some(State {
             id: id as usize,
             count: count as usize,
@@ -91,7 +88,6 @@ impl State {
             term,
             voted: (voted != u64::MAX).then_some(voted as usize),
             floor: End { term: last, place: floor },
-            decided,
         })
     }
 }
@@ -101,6 +97,10 @@ pub(crate) struct Journal<D: Disk> {
     store: Store<D>,
     pub state: State,
     saved: Option<State>,
+    /// Everything up to here is decided.
+    pub decided: u64,
+    /// The same, as the disk knows it.
+    noted: u64,
     list: Vec<u8>,
     /// For each write its term, and the checksum of everything up to it.
     ends: Vec<(u64, u64)>,
@@ -134,6 +134,12 @@ fn read_state<D: Disk>(store: &Store<D>) -> Result<Option<State>, Error> {
     }
 }
 
+fn read_decided<D: Disk>(store: &Store<D>) -> Result<u64, Error> {
+    let bytes = store.get(b"d")?.unwrap_or(vec![0; 8]);
+    let place = bytes.try_into().map_err(|_| damaged("nobody can read what is decided"))?;
+    Ok(u64::from_le_bytes(place))
+}
+
 impl<D: Disk> Journal<D> {
     /// What this node has, and the table of what is decided. Changes no file.
     // rule: N10 v1, N11 v1
@@ -158,11 +164,12 @@ impl<D: Disk> Journal<D> {
     pub(crate) fn read(disk: D) -> Result<(Self, Table), Error> {
         let store = Store::open(disk)?;
         let saved = read_state(&store)?;
-        let new = State { id: 0, count: 0, joined: false, met: 0, term: 0, voted: None, floor: End::default(), decided: 0 };
+        let new = State { id: 0, count: 0, joined: false, met: 0, term: 0, voted: None, floor: End::default() };
+        let decided = read_decided(&store)?;
         let list = store.get(b"l")?.unwrap_or_default();
-        let mut journal = Journal { store, state: saved.clone().unwrap_or(new), saved, list, ends: vec![], changes: vec![] };
+        let mut journal = Journal { store, state: saved.clone().unwrap_or(new), saved, decided, noted: decided, list, ends: vec![], changes: vec![] };
         let table = journal.read_writes()?;
-        if table.done < journal.state.decided {
+        if table.done < journal.decided {
             return Err(damaged("writes are missing"));
         }
         Ok((journal, table))
@@ -172,7 +179,7 @@ impl<D: Disk> Journal<D> {
     // rule: N5 v2
     fn read_writes(&mut self) -> Result<Table, Error> {
         let (sender, pieces) = sync_channel::<Vec<Step>>(8);
-        let writes = self.state.decided;
+        let writes = self.decided;
         let table = std::thread::spawn(move || {
             let mut table = Table::with_room(writes as usize);
             pieces.into_iter().flatten().for_each(|step| table.take(step));
@@ -200,7 +207,7 @@ impl<D: Disk> Journal<D> {
             let (term, entry) = Entry::from_bytes(bytes).ok_or_else(|| damaged("a write can't be read"))?;
             sum = checksum(sum, bytes);
             ends.push((term, sum));
-            if place <= self.state.decided {
+            if place <= self.decided {
                 steps.push(entry.into());
             }
             if steps.len() >= 4096 {
@@ -279,36 +286,35 @@ impl<D: Disk> Journal<D> {
         self.ends.truncate(place as usize);
     }
 
-    /// Whether the state is another one than on the disk, apart from what is decided.
-    fn is_state_changed(&self) -> bool {
-        let same = |saved: &State| State { decided: saved.decided, ..self.state.clone() } == *saved;
+    /// Up to where the disk knows everything to be decided.
+    pub(crate) fn noted(&self) -> u64 {
+        self.noted
+    }
+
+    /// Whether the disk has to know the state now. It needn't yet if this node only met somebody, and `may_wait` says so.
+    fn is_state_changed(&self, may_wait: bool) -> bool {
+        let same = |saved: &State| if may_wait { State { met: saved.met, ..self.state.clone() } == *saved } else { self.state == *saved };
         !self.saved.as_ref().is_some_and(same)
     }
 
-    /// Whether something was decided since the last `save`.
-    pub(crate) fn is_behind(&self) -> bool {
-        self.saved.as_ref().is_none_or(|saved| saved.decided < self.state.decided)
-    }
-
-    /// Whether the disk knows of anything decided.
-    pub(crate) fn knows_nothing(&self) -> bool {
-        self.saved.as_ref().is_none_or(|saved| saved.decided == 0)
-    }
-
-    /// Makes everything safe that others will rely on, all of it or nothing. What is decided is only noted along with something
-    /// else, or if `notes` says so: every note stays in the file for a while.
-    // rule: N1 v1, N11 v1
-    pub(crate) fn save(&mut self, notes: bool) -> Result<(), Error> {
+    /// Makes everything safe that others will rely on, all of it or nothing.
+    // rule: N1 v1, N7 v1, N11 v1
+    pub(crate) fn save(&mut self, may_wait: bool) -> Result<(), Error> {
         if self.saved.is_none() {
             self.changes.push(put(b"l".to_vec(), self.list.clone()));
         }
-        if notes || self.is_state_changed() {
+        if self.noted != self.decided {
+            self.changes.push(put(b"d".to_vec(), self.decided.to_le_bytes().to_vec()));
+        }
+        let may_wait = may_wait && self.changes.is_empty();
+        if self.is_state_changed(may_wait) {
             self.changes.push(put(b"s".to_vec(), self.state.to_bytes()));
             self.saved = Some(self.state.clone());
         }
         if !self.changes.is_empty() {
             self.store.write_batch(&std::mem::take(&mut self.changes))?;
         }
+        self.noted = self.decided;
         Ok(())
     }
 

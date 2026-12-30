@@ -3,6 +3,7 @@
 
 use crate::lines::LONGEST;
 use crate::network::{Event, Shared, HELLO};
+use crate::store::MAX_VALUE;
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
@@ -15,9 +16,11 @@ const SEATS: usize = 500;
 /// Nobody loses the seat who was quiet for less than that.
 const QUIET: Duration = Duration::from_secs(10);
 /// Lines and answers of one client that wait here may take about so many bytes together.
-const ROOM: usize = 1_000_000;
-/// Nobody knows how long the value for a `get` will be, so it takes that much.
-const VALUE: usize = 250_000;
+const ROOM: usize = 1_100_000;
+/// Nobody knows how long the value for a `get` will be, so it takes that much until the answer is there.
+const VALUE: usize = MAX_VALUE;
+/// If all seats are taken, a new connection has to say something in that time, so that it is clear whether it is a node.
+const SILENT: Duration = Duration::from_secs(1);
 /// Nodes send no longer messages.
 const MESSAGE: usize = 16 << 20;
 const STACK: usize = 256 << 10;
@@ -34,7 +37,7 @@ struct Client {
 }
 
 struct State {
-    /// The bytes of all lines that were not answered yet, more or less.
+    /// The bytes of all lines and answers that wait, more or less.
     used: usize,
     closed: bool,
     /// When it said something last, or got an answer. Milliseconds would be too rough: many clients do that in the same one.
@@ -65,6 +68,14 @@ impl Client {
         !state.closed
     }
 
+    /// Instead of a line its answer waits now.
+    // rule: N8 v1
+    fn is_answered(&self, line: usize, answer: usize) {
+        let mut state = get(&self.state);
+        state.used = state.used - line + answer;
+        self.changed.notify_all();
+    }
+
     fn leave(&self, bytes: usize) {
         let mut state = get(&self.state);
         state.used -= bytes;
@@ -85,23 +96,31 @@ impl Client {
 
 /// Where the answer to one line goes.
 pub(crate) struct Answers {
+    client: Arc<Client>,
     to: Sender<Answer>,
     place: u64,
+    /// How much room the line takes.
     bytes: usize,
 }
 
 enum Answer {
-    /// The answer to the line with this place, and how much room the line took.
-    To(u64, usize, Vec<u8>),
+    /// The answer to the line with this place.
+    To(u64, Vec<u8>),
     /// There were so many lines, and no more will come.
     Last(u64),
 }
 
 impl Answers {
     pub(crate) fn send(self, text: Vec<u8>) {
+        self.client.is_answered(self.bytes, room_for(&text));
         // If the client is gone, nobody wants it.
-        let _ = self.to.send(Answer::To(self.place, self.bytes, text));
+        let _ = self.to.send(Answer::To(self.place, text));
     }
+}
+
+/// How much room something takes that waits.
+fn room_for(bytes: &[u8]) -> usize {
+    bytes.len() + 100
 }
 
 /// A line without its line feed.
@@ -178,40 +197,57 @@ impl Doors {
     // rule: N8 v1, N12 v1
     fn welcome(&self, client: &Arc<Client>) -> io::Result<()> {
         client.stream.set_nodelay(true)?;
-        let has_seat = self.sit_down(client);
-        if !has_seat {
-            // Only another node may still come in.
-            client.stream.set_read_timeout(Some(Duration::from_secs(2)))?;
-        }
         let mut input = BufReader::with_capacity(1 << 16, &client.stream);
+        if !self.sit_down(client, false) && !self.squeeze_in(client, &mut input)? {
+            return Ok(());
+        }
         let first = next_line(&mut input, || client.is_active())?;
-        let hello = match &first {
-            Some(Line::Whole(line)) => line.strip_prefix(HELLO.as_bytes()),
-            _ => None,
-        };
-        if let Some(from) = hello.and_then(|_| self.who_is_it(first.as_ref())) {
+        if let Some(from) = self.who_is_it(first.as_ref()) {
             client.stream.set_read_timeout(None)?;
             self.stand_up(client);
             return self.listen_to_node(from, client, &mut input);
         }
-        if hello.is_some() {
-            self.shared.say("a node with another list tried to connect to this one, so they don't work together".into());
+        let sits = get(&self.clients).iter().any(|c| Arc::ptr_eq(c, client));
+        if sits { self.listen_to_client(first, client, &mut input) } else { Ok(()) }
+    }
+
+    /// When all seats are taken. Another node comes in all the same, and nobody has to go for it. False if there is no room.
+    // rule: N8 v1
+    fn squeeze_in(&self, client: &Arc<Client>, input: &mut impl BufRead) -> io::Result<bool> {
+        client.stream.set_read_timeout(Some(SILENT))?;
+        // Somebody who says nothing yet is a client.
+        let bytes = input.fill_buf().unwrap_or_default();
+        if !bytes.is_empty() && bytes.iter().zip(HELLO.as_bytes()).all(|(a, b)| a == b) {
+            return Ok(true);
         }
-        if has_seat { self.listen_to_client(first, client, &mut input) } else { Ok(()) }
+        client.stream.set_read_timeout(None)?;
+        Ok(self.sit_down(client, true))
     }
 
     /// The ID of the node that says this, if it has the same list and isn't this one.
     // rule: N12 v1
     fn who_is_it(&self, first: Option<&Line>) -> Option<usize> {
-        let others = (0..self.shared.list.len()).filter(|n| *n != self.shared.id);
-        others.into_iter().find(|n| first == Some(&Line::Whole(self.shared.hello(*n).into_bytes())))
+        let Some(Line::Whole(line)) = first else { return None };
+        if !line.starts_with(HELLO.as_bytes()) {
+            return None;
+        }
+        let mut others = (0..self.shared.list.len()).filter(|n| *n != self.shared.id);
+        let from = others.find(|n| *line == self.shared.hello(*n).into_bytes());
+        if from.is_none() {
+            self.shared.say("a node with another list tried to connect to this one, so they don't work together".into());
+        }
+        from
     }
 
-    /// If all seats are taken, the client that was quiet for the longest time has to go. False if there is none that may go.
+    /// If all seats are taken and `may_push` says so, the client that was quiet for the longest time has to go. False if there is no
+    /// seat all the same.
     // rule: N8 v1
-    fn sit_down(&self, client: &Arc<Client>) -> bool {
+    fn sit_down(&self, client: &Arc<Client>, may_push: bool) -> bool {
         let mut clients = get(&self.clients);
         if clients.len() >= SEATS {
+            if !may_push {
+                return false;
+            }
             let now = Instant::now();
             let quiet = (0..clients.len()).filter_map(|n| get(&clients[n].state).quiet_since(now).map(|at| (at, n))).min();
             let Some((_, n)) = quiet else { return false };
@@ -260,13 +296,13 @@ impl Doors {
         while let Some(line) = next {
             let bytes = match &line {
                 Line::Whole(line) if line.starts_with(b"get ") => VALUE,
-                Line::Whole(line) => line.len() + 100,
-                Line::TooLong => 100,
+                Line::Whole(line) => room_for(line),
+                Line::TooLong => room_for(b""),
             };
             if !client.enter(bytes) {
                 break;
             }
-            let answers = Answers { to: to.clone(), place, bytes };
+            let answers = Answers { client: client.clone(), to: to.clone(), place, bytes };
             place += 1;
             match line {
                 Line::Whole(line) => drop(self.events.send(Event::Line(line, answers))),
@@ -300,14 +336,14 @@ fn write_answers(client: &Client, answers: &Receiver<Answer>) -> io::Result<()> 
             }
         };
         match answer {
-            Answer::To(place, bytes, text) => drop(early.insert(place, (bytes, text))),
+            Answer::To(place, text) => drop(early.insert(place, text)),
             Answer::Last(lines) => last = lines,
         }
-        while let Some((bytes, text)) = early.remove(&next) {
+        while let Some(text) = early.remove(&next) {
             out.write_all(&text)?;
             out.write_all(b"\n")?;
             next += 1;
-            client.leave(bytes);
+            client.leave(room_for(&text));
         }
     }
     out.flush()

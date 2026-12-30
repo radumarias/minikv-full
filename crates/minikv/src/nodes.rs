@@ -72,10 +72,8 @@ pub struct Node<D: Disk> {
     asks_at: u64,
     /// When it looks at its files again.
     checks_at: u64,
-    /// When it may save again only to note what is decided.
-    notes_at: u64,
-    /// It was part of a group that worked, since it started.
-    worked: bool,
+    /// When it was last part of a group that worked. Nothing if it wasn't since it started.
+    worked: Option<u64>,
     waiting: Waiting,
     input: Vec<In>,
     output: Vec<Out>,
@@ -85,8 +83,6 @@ pub struct Node<D: Disk> {
 const FIRST: (u64, u64) = (300, 800);
 /// How often a node looks whether its files are still there.
 const CHECK: u64 = 1000;
-/// How long it may take until the disk knows what is decided, if there is nothing else to save.
-const NOTE: u64 = 300;
 
 impl<D: Disk> Node<D> {
     /// The node as its files say. Changes no file.
@@ -112,8 +108,7 @@ impl<D: Disk> Node<D> {
             stands_at: 0,
             asks_at: 0,
             checks_at: 0,
-            notes_at: 0,
-            worked: false,
+            worked: None,
             waiting: Waiting::default(),
             input: vec![],
             output: vec![],
@@ -126,7 +121,7 @@ impl<D: Disk> Node<D> {
     /// Makes the files if this node is new, so that everybody sees that the folder belongs to a node.
     // rule: N9 v1
     pub(crate) fn settle(&mut self) -> Result<(), Error> {
-        self.journal.save(true)
+        self.journal.save(false)
     }
 
     /// Hands in the line of a client, with a number for the answer.
@@ -171,7 +166,7 @@ impl<D: Disk> Node<D> {
         }
         // Otherwise it is from an earlier life of the other node or of this one, or comes before both know that they have the
         // same history.
-        if self.journal.state.joined && self.peers[from].is_heard(pass) {
+        if self.journal.state.joined && self.peers[from].is_heard(pass, message.is_of_leader()) {
             self.do_what_it_says(from, message);
         }
     }
@@ -181,7 +176,7 @@ impl<D: Disk> Node<D> {
             Message::Ask { trial, term, end } => self.vote(from, trial, term, end),
             Message::Voice { trial, asked, term, yes } => self.count_voice(from, trial, asked, term, yes),
             Message::Log { .. } => self.take_log(from, message),
-            Message::Have { term, yes, place, round } => self.take_have(from, term, yes, place, round),
+            Message::Have { .. } => self.take_have(from, message),
             Message::Alive(_) => {}
         }
     }
@@ -204,14 +199,15 @@ impl<D: Disk> Node<D> {
         Ok(())
     }
 
-    /// Saves what the others are told next. What is decided is only noted now and then, because the others know it too.
-    // rule: N1 v1, N9 v1
+    /// Saves what the others are told next. As long as a node that comes back may still find that the others have another history,
+    /// it leaves its files alone if it can.
+    // rule: N1 v1, N7 v1, N9 v1
     fn save(&mut self) -> Result<(), Error> {
-        let notes = self.journal.is_behind() && (self.now >= self.notes_at || self.journal.knows_nothing());
-        if notes {
-            self.notes_at = self.now + NOTE;
+        if self.role == Role::Leads && self.count() == 1 {
+            // What is safe here is decided, too.
+            self.journal.decided = self.journal.last();
         }
-        self.journal.save(notes)
+        self.journal.save(self.worked.is_none() && self.journal.decided > 0)
     }
 
     fn count(&self) -> usize {

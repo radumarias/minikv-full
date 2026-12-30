@@ -8,7 +8,7 @@ use crate::folder::{lock, make, Folder};
 use crate::nodes::{Node, Out};
 use crate::store::{Error, DATA, NOTE};
 use std::collections::HashMap;
-use std::fs::File;
+use std::fs::{File, TryLockError};
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
@@ -99,22 +99,37 @@ pub(crate) fn is_of_node(dir: &Path) -> bool {
     dir.join(NODE).symlink_metadata().is_ok()
 }
 
-/// Holds the files of a node as long as it runs, or as long as somebody looks at them. The file with the sentence for people is
+/// A node waits so long for one that was killed and is not quite gone, and for people who look at its files.
+const GOING: Duration = Duration::from_secs(2);
+const LOOKING: Duration = Duration::from_secs(30);
+
+/// Holds the files of a node as long as it runs, or as long as somebody reads them. The file with the sentence for people is
 /// never replaced, so it can say who is there.
 // rule: N9 v1, N10 v1
 pub(crate) fn hold(dir: &Path, alone: bool) -> io::Result<File> {
     let note = File::open(dir.join(NOTE))?;
     let start = Instant::now();
     loop {
-        let held = if alone { note.try_lock() } else { note.try_lock_shared() };
-        match held {
+        match if alone { note.try_lock() } else { note.try_lock_shared() } {
             Ok(()) => return Ok(note),
-            Err(std::fs::TryLockError::Error(e)) => return Err(e),
-            // Somebody may only be looking, or a node that was killed is not quite gone.
-            Err(_) if alone && start.elapsed() < Duration::from_secs(2) => std::thread::sleep(Duration::from_millis(20)),
-            Err(_) => return Err(io::Error::other(format!("a node runs on the folder {}", dir.display()))),
+            Err(TryLockError::Error(e)) => return Err(e),
+            Err(TryLockError::WouldBlock) => {}
         }
+        let (longest, who) = who_holds(&note, alone);
+        if start.elapsed() >= longest {
+            return Err(io::Error::other(format!("{who} the folder {}", dir.display())));
+        }
+        note.unlock()?;
+        std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// How long to wait for whoever holds the files, and who it is.
+fn who_holds(note: &File, alone: bool) -> (Duration, &'static str) {
+    if note.try_lock_shared().is_ok() {
+        return (LOOKING, "somebody reads the files in");
+    }
+    (if alone { GOING } else { Duration::ZERO }, "a node runs on")
 }
 
 /// Runs the node with this ID until somebody stops the program or there is trouble.

@@ -3,21 +3,18 @@
 use super::journal::{damaged, Entry, Journal};
 use super::table::{value_at, Table};
 use crate::store::{Disk, Error};
-use std::fs::File;
 
 pub(crate) struct Known<D: Disk> {
     journal: Journal<D>,
     table: Table,
-    /// No node can start as long as this is held.
-    _held: Option<File>,
 }
 
 impl<D: Disk> Known<D> {
     /// Changes no file.
     // rule: N9 v1, N11 v1
-    pub(crate) fn open(disk: D, held: Option<File>) -> Result<Self, Error> {
+    pub(crate) fn open(disk: D) -> Result<Self, Error> {
         let (journal, table) = Journal::read(disk)?;
-        Ok(Known { journal, table, _held: held })
+        Ok(Known { journal, table })
     }
 
     /// Whether clients sent writes that this node has, and it doesn't know whether more than half have them.

@@ -13,8 +13,10 @@ const GREET_AGAIN: u64 = 100;
 const NEW: u64 = 2500;
 /// After that time a node tells people that it waits.
 const TELL: u64 = 2000;
-/// A node that comes back has found somebody with its own history by then.
+/// A node that comes back has found out by then whether somebody goes on with its own history.
 const ALONE: u64 = 3000;
+/// Somebody who said something a shorter time ago than that is there.
+const THERE: u64 = 1500;
 
 /// What a node knows about another one. A new life of that one starts anew with nothing.
 #[derive(Debug, Default)]
@@ -27,42 +29,69 @@ pub(super) struct Peer {
     /// What it said last, in answer to this life.
     said: Option<Said>,
     greeted: Option<u64>,
+    /// When it last said that it is there.
+    there: Option<u64>,
     /// Up to where the other one knows everything to be decided.
     decided: u64,
-    /// For the one that leads: the next write to send, up to where the other one has the log, the last round that it answered,
-    /// until when to wait for an answer to writes, when it said something and when it was told something.
+    /// For the one that leads: the next write to send, up to where the other one has the log, up to where its disk knows everything
+    /// to be decided, the last round that it answered, until when to wait for an answer to writes, when it said something, when it
+    /// was told something, and up to where it was told that everything is decided.
     pub next: u64,
     pub has: u64,
+    pub noted: u64,
     pub round: u64,
     pub waits_until: u64,
     pub heard: Option<u64>,
     pub told: Option<u64>,
+    pub told_place: u64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum History {
     #[default]
     Unknown,
+    /// Its log has everything that this node knows to be decided.
     Same,
+    /// It doesn't have all of that, and it knows of nothing decided that would be different. So it only lacks something, or it belongs
+    /// to a group that is just about to begin another history. Either way it can't lead this node.
+    Lacks,
     Other,
+}
+
+impl History {
+    /// What is known after something new was found. Who had everything once still has it, and has only said it earlier.
+    fn and_now(self, found: History) -> History {
+        match (self, found) {
+            (History::Other, _) | (_, History::Unknown) => self,
+            (History::Same, History::Lacks) => self,
+            _ => found,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
 struct Said {
     joined: bool,
+    worked: bool,
     term: u64,
     promised: End,
 }
 
 impl Peer {
-    /// Whether a message with this pass counts.
-    pub(super) fn is_heard(&self, pass: u64) -> bool {
-        self.pass != 0 && self.pass == pass && self.history == History::Same
+    /// Whether a message with this pass counts, and one from somebody who leads or wants to.
+    // rule: N7 v1
+    pub(super) fn is_heard(&self, pass: u64, is_of_leader: bool) -> bool {
+        self.pass != 0 && self.pass == pass && (self.history == History::Same || self.history == History::Lacks && !is_of_leader)
     }
 
     /// Whether the other one listens to this one.
     pub(super) fn is_known(&self) -> bool {
-        self.their_pass != 0 && self.history == History::Same
+        self.their_pass != 0 && self.is_friend()
+    }
+
+    /// Whether the two can work together, as far as this node knows.
+    fn is_friend(&self) -> bool {
+        matches!(self.history, History::Same | History::Lacks)
     }
 }
 
@@ -83,13 +112,14 @@ impl<D: Disk> Node<D> {
         }
         self.compare(from, alive);
         let peer = &mut self.peers[from];
-        peer.decided = alive.decided.place;
+        (peer.decided, peer.there) = (alive.decided.place, Some(self.now));
         let knows_me = alive.to_life == self.life;
         if knows_me {
             peer.their_pass = alive.pass;
-            peer.said = Some(Said { joined: alive.joined, term: alive.term, promised: alive.promised });
+            let Alive { joined, worked, term, promised, .. } = *alive;
+            peer.said = Some(Said { joined, worked, term, promised });
         }
-        if peer.history == History::Same {
+        if peer.is_friend() {
             let seen = if alive.joined { 1 << from } else { 0 };
             self.journal.state.met |= alive.met | seen;
         }
@@ -98,38 +128,47 @@ impl<D: Disk> Node<D> {
         }
     }
 
-    /// Whether both know the same writes to be decided, as far as both know any.
+    /// Compares what both know. What was decided in one history never changes in it.
     // rule: N7 v1
     fn compare(&mut self, from: usize, alive: &Alive) {
-        let mine = self.journal.state.decided;
-        let theirs = if alive.decided.place <= mine { alive.decided } else { alive.yours };
-        let can_tell = theirs.place <= mine && (theirs.place > 0 || mine == 0 || alive.decided.place == 0);
-        if can_tell {
-            let same = self.journal.mark(theirs.place) == theirs;
-            if !same {
-                self.finds_another_history(from);
-            } else if self.peers[from].history == History::Unknown {
-                self.peers[from].history = History::Same;
-            }
-        }
+        let mine = self.journal.decided;
+        let is_mine = |mark: Mark| mark.place <= mine && self.journal.mark(mark.place) == mark;
+        let differs = |mark: Mark| mark.place <= mine.min(alive.decided.place) && !is_mine(mark);
+        // As long as the other one hasn't heard what this node has, only what it says of itself counts.
+        let knows_me = alive.to_life == self.life;
+        let found = if differs(alive.decided) || knows_me && differs(alive.yours) {
+            History::Other
+        } else if mine == 0 || knows_me && is_mine(alive.yours) {
+            History::Same
+        } else if knows_me {
+            History::Lacks
+        } else {
+            History::Unknown
+        };
+        let history = &mut self.peers[from].history;
+        *history = history.and_now(found);
     }
 
     pub(super) fn finds_another_history(&mut self, from: usize) {
         self.peers[from].history = History::Other;
     }
 
-    /// A node that comes back to a group with another history ends, and leaves its files as they are. One that works in a
-    /// group goes on without the other one.
-    // rule: N7 v1
+    /// A node that comes back and finds that the others have another history ends, and leaves its files as they are. One other
+    /// node may only be somebody who comes back, too. It counts if it is from a group that has worked, and nobody
+    /// else is there.
+    // rule: N7 v1, N12 v1
     pub(super) fn check_histories(&self) -> Result<(), Error> {
-        let others = self.peers.iter().filter(|p| p.history == History::Other).count();
-        let is_alone = !self.worked && self.is_past(self.started, ALONE);
-        if others >= self.most() || others > 0 && is_alone {
-            let what = "the other nodes have another history than this one. So writes that were answered with `ok` may be missing \
-there. The files of this node stay as they are";
-            return Err(Error::Io(io::Error::other(what)));
+        let strangers = self.strangers();
+        let is_new = self.worked.is_none() && self.is_past(self.started, ALONE);
+        let has_worked = |n: &usize| self.peers[*n].said.is_some_and(|s| s.worked);
+        let is_friend = |p: &Peer| p.is_friend() && !self.is_past(p.there, THERE);
+        let is_left = is_new && strangers.iter().any(has_worked) && !self.peers.iter().any(is_friend);
+        if strangers.len() < self.most() && !is_left {
+            return Ok(());
         }
-        Ok(())
+        let what = "the other nodes have another history than this one. So writes that were answered with `ok` may be missing \
+there. The files of this node stay as they are";
+        Err(Error::Io(io::Error::other(what)))
     }
 
     /// A node with an empty folder may have voted and stored something in an earlier life. The others know everything that
@@ -190,9 +229,8 @@ there. The files of this node stay as they are";
             if !self.is_past(peer.greeted, often) {
                 continue;
             }
-            let decided = self.journal.state.decided;
-            // Nothing if this node doesn't know so much.
-            let yours = if peer.decided <= decided { self.journal.mark(peer.decided) } else { Mark { place: u64::MAX, sum: 0 } };
+            // Nothing if this node doesn't have so much.
+            let yours = if peer.decided <= self.journal.last() { self.journal.mark(peer.decided) } else { Mark { place: u64::MAX, sum: 0 } };
             let state = &self.journal.state;
             let alive = Alive {
                 life: self.life,
@@ -200,9 +238,10 @@ there. The files of this node stay as they are";
                 pass: peer.pass,
                 joined: state.joined,
                 met: state.met,
+                worked: self.worked.is_some(),
                 term: state.term,
                 promised: self.journal.promised(),
-                decided: self.journal.mark(decided),
+                decided: self.journal.mark(self.journal.decided),
                 yours,
             };
             self.peers[n].greeted = Some(self.now);

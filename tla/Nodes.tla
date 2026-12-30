@@ -18,7 +18,8 @@
 EXTENDS Naturals, Sequences, FiniteSets, TLC
 
 CONSTANTS Nodes, MaxTerm, MaxLog, MaxLost,
-          Mistake   \* "none", or one that the checker has to find: "no floor", "votes again", "old terms count", "read alone"
+          Mistake   \* "none", or one that the checker has to find: "no floor", "votes again", "read alone", and with
+                    \* MaxTerm = 4 and MaxLost = 0 also "old terms count"
 
 VARIABLES term, voted, log, role, floor, life, met, answers, lost, voices, haves, decided, asked
 vars == <<term, voted, log, role, floor, life, met, answers, lost, voices, haves, decided, asked>>

@@ -178,12 +178,13 @@ impl Seen {
 /// What a node that was stopped knows. The folder is locked.
 // rule: N9 v1
 fn look_at_node(dir: &Path) -> Result<Seen, Stop> {
-    let held = match hold(dir, false) {
+    // Only as long as it reads. Afterwards everything that it still needs is in a file that is open.
+    let _held = match hold(dir, false) {
         // It was killed before it had done anything.
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         other => Some(other.map_err(trouble)?),
     };
-    let known = Known::open(Folder::of_node(dir, false), held).map_err(of_node)?;
+    let known = Known::open(Folder::of_node(dir, false)).map_err(of_node)?;
     if known.has_newer().map_err(of_node)? {
         let what = "this node has newer writes of which it doesn't know whether they count, and they are left out";
         // If nobody can read it, the answer is right all the same.

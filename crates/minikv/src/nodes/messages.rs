@@ -29,11 +29,13 @@ pub(crate) struct Alive {
     pub joined: bool,
     /// One bit for each node that somebody has seen as a part of the group.
     pub met: u64,
+    /// The sender was part of a group that worked, since it started.
+    pub worked: bool,
     pub term: u64,
     pub promised: End,
     /// What the sender knows to be decided.
     pub decided: Mark,
-    /// The sender's sum at the place up to which the receiver knows everything to be decided, if the sender knows it too.
+    /// The sender's sum at the place up to which the receiver knows everything to be decided, if the sender's log is so long.
     pub yours: Mark,
 }
 
@@ -46,14 +48,20 @@ pub(crate) enum Message {
     Voice { trial: bool, asked: u64, term: u64, yes: bool },
     /// The writes behind `before`, and how much of the log is decided.
     Log { term: u64, before: Mark, decided: u64, round: u64, writes: Vec<Vec<u8>> },
-    /// The answer: the node has the log up to `place`, or has another one and needs what is behind `place`.
-    Have { term: u64, yes: bool, place: u64, round: u64 },
+    /// The answer: the node has the log up to `place`, or has another one and needs what is behind `place`. Its disk knows everything
+    /// up to `noted` to be decided.
+    Have { term: u64, yes: bool, place: u64, noted: u64, round: u64 },
 }
 
 /// How many numbers each kind of message has.
-const NUMBERS: [usize; 5] = [12, 4, 4, 5, 4];
+const NUMBERS: [usize; 5] = [13, 4, 4, 5, 5];
 
 impl Message {
+    /// Whether somebody says this who leads or wants to.
+    pub(crate) fn is_of_leader(&self) -> bool {
+        matches!(self, Message::Ask { .. } | Message::Log { .. })
+    }
+
     /// The bytes: a checksum of all that follows (8), from whom (1), to whom (1), the pass (8), which message (1), its numbers (8 each,
     /// little endian), and the writes, each with its length (4) in front.
     pub(crate) fn to_bytes(&self, from: usize, to: usize, pass: u64) -> Vec<u8> {
@@ -65,7 +73,7 @@ impl Message {
             Message::Ask { trial, term, end } => (1, vec![u64::from(*trial), *term, end.term, end.place], &[]),
             Message::Voice { trial, asked, term, yes } => (2, vec![u64::from(*trial), *asked, *term, u64::from(*yes)], &[]),
             Message::Log { term, before, decided, round, writes } => (3, vec![*term, before.place, before.sum, *decided, *round], writes),
-            Message::Have { term, yes, place, round } => (4, vec![*term, u64::from(*yes), *place, *round], &[]),
+            Message::Have { term, yes, place, noted, round } => (4, vec![*term, u64::from(*yes), *place, *noted, *round], &[]),
         };
         bytes.push(kind);
         numbers.iter().for_each(|n| bytes.extend(n.to_le_bytes()));
@@ -101,7 +109,7 @@ impl Message {
             (1, &[trial, term, last, place]) => Message::Ask { trial: trial == 1, term, end: End { term: last, place } },
             (2, &[trial, asked, term, yes]) => Message::Voice { trial: trial == 1, asked, term, yes: yes == 1 },
             (3, &[term, place, sum, decided, round]) => Message::Log { term, before: Mark { place, sum }, decided, round, writes },
-            (4, &[term, yes, place, round]) => Message::Have { term, yes: yes == 1, place, round },
+            (4, &[term, yes, place, noted, round]) => Message::Have { term, yes: yes == 1, place, noted, round },
             _ => return None,
         })
     }
@@ -109,21 +117,22 @@ impl Message {
 
 impl Alive {
     fn numbers(&self) -> Vec<u64> {
-        let Alive { life, to_life, pass, joined, met, term, promised, decided, yours } = self;
+        let Alive { life, to_life, pass, joined, met, worked, term, promised, decided, yours } = self;
         vec![
-            *life, *to_life, *pass, u64::from(*joined), *met, *term, promised.term, promised.place, decided.place, decided.sum,
-            yours.place, yours.sum,
+            *life, *to_life, *pass, u64::from(*joined), *met, u64::from(*worked), *term, promised.term, promised.place,
+            decided.place, decided.sum, yours.place, yours.sum,
         ]
     }
 
     fn from_numbers(numbers: &[u64]) -> Option<Alive> {
-        let &[life, to_life, pass, joined, met, term, last, promised, decided, sum, yours, your_sum] = numbers else { return None };
+        let &[life, to_life, pass, joined, met, worked, term, last, promised, decided, sum, yours, your_sum] = numbers else { return None };
         Some(Alive {
             life,
             to_life,
             pass,
             joined: joined == 1,
             met,
+            worked: worked == 1,
             term,
             promised: End { term: last, place: promised },
             decided: Mark { place: decided, sum },
@@ -159,13 +168,13 @@ mod tests {
     fn messages_come_back_as_they_were() {
         let mark = Mark { place: 3, sum: u64::MAX };
         let end = End { term: 4, place: 9 };
-        let alive = Alive { life: 1, to_life: 2, pass: 3, joined: true, met: 5, term: 6, promised: end, decided: mark, yours: mark };
+        let alive = Alive { life: 1, to_life: 2, pass: 3, joined: true, met: 5, worked: true, term: 6, promised: end, decided: mark, yours: mark };
         let all = [
             Message::Alive(alive),
             Message::Ask { trial: true, term: 7, end },
             Message::Voice { trial: false, asked: 7, term: 8, yes: true },
             Message::Log { term: 1, before: mark, decided: 2, round: 6, writes: vec![vec![], vec![1, 2, 3]] },
-            Message::Have { term: 1, yes: false, place: 2, round: 3 },
+            Message::Have { term: 1, yes: false, place: 2, noted: 1, round: 3 },
         ];
         for message in all {
             let bytes = message.to_bytes(1, 2, 77);
