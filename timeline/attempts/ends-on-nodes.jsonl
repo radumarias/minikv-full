@@ -1,1 +1,2 @@
 {"part": "ends-on-nodes", "attempt": 1, "at": "2026-12-30T11:22:27Z", "seconds": 296, "built": true, "passed": 315, "failed": ["n4_all_bytes_and_all_limits", "n4_one_answer_for_each_line", "stories_of_groups"], "highest_complexity": 10, "ok": false}
+{"part": "ends-on-nodes", "attempt": 2, "at": "2026-12-30T11:51:44Z", "seconds": 269, "built": true, "passed": 318, "failed": [], "highest_complexity": 10, "ok": true}
