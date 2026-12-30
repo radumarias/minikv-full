@@ -4,6 +4,7 @@
 mod checksum;
 mod commands;
 mod folder;
+mod index;
 mod layout;
 mod lines;
 mod reading;

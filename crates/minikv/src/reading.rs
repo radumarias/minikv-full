@@ -1,8 +1,8 @@
 //! Reads records from `minikv.data` and believes none of them before it was checked.
 
+use crate::index::Index;
 use crate::layout::{Head, Page, Place, HEAD, PAGE, START};
 use crate::store::{Disk, Error, DATA, NOTE};
-use std::collections::BTreeMap;
 use std::io;
 
 /// As much is read at once, if a record isn't longer.
@@ -62,7 +62,7 @@ pub(crate) fn damaged(what: &str) -> Error {
 pub(crate) struct Found {
     /// The two pages. Nothing for one that was cut short or damaged. Neither if there is no file yet.
     pub pages: Option<[Option<Page>; 2]>,
-    pub index: BTreeMap<Vec<u8>, Place>,
+    pub index: Index,
     /// The state after all records that count, also those behind the end that the newest page names.
     pub now: Page,
     /// Whether the last record that counts is also the last of those that were written together.
@@ -73,10 +73,10 @@ pub(crate) struct Found {
 
 impl Found {
     pub(crate) fn nothing() -> Found {
-        Found::new(None, BTreeMap::new(), Page::EMPTY, 0)
+        Found::new(None, Index::default(), Page::EMPTY, 0)
     }
 
-    pub(crate) fn new(pages: Option<[Option<Page>; 2]>, index: BTreeMap<Vec<u8>, Place>, now: Page, len: u64) -> Found {
+    pub(crate) fn new(pages: Option<[Option<Page>; 2]>, index: Index, now: Page, len: u64) -> Found {
         Found { pages, index, now, complete: true, len }
     }
 
@@ -104,14 +104,14 @@ impl Found {
     fn read_records<D: Disk>(&mut self, window: &mut Window<D>, end: u64) -> Result<u64, Error> {
         let mut count = 0;
         while let Some(head) = whole_head(window, self.now.end, end)? {
-            let place = Place { at: self.now.end, len: head.len(), before: self.now.sum };
-            let Some(record) = window.show(place.at, place.len)?.filter(|r| head.fits(place.before, r)) else { break };
+            let (at, len, before) = (self.now.end, head.len(), self.now.sum);
+            let Some(record) = window.show(at, len)?.filter(|r| head.fits(before, r)) else { break };
             if head.is_put() {
-                self.index.insert(head.key(record).to_vec(), place);
+                self.index.insert(head.key(record).to_vec(), Place { at, len, before, end: head.end(record) });
             } else {
                 self.index.remove(head.key(record));
             }
-            self.now.end += place.len as u64;
+            self.now.end += len as u64;
             self.now.sum = head.sum();
             self.complete = head.is_last();
             count += 1;
