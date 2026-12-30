@@ -16,6 +16,6 @@ After: `minikv <dir> repair` makes it what it was right after the last write bef
 
 **What the first review found.** A file that was put aside and then protected against writing stopped the next `repair`, because it was opened for writing. It is only read now, and a name that belongs to anything else is left alone. The second name of the damaged file came before the new file was written, so a `repair` that was killed could leave one file under two names for a while. It comes last now. And a copy that the user had made already is made safe before it counts.
 
-**Failed attempts:** 0.
+**Failed attempts:** 1. The second build was handed over with a red `quick`: the lint didn't like how a new test writes the rights of a file. The note with it said that `quick` was green, because it had been written before the check had ended, and nobody had looked at the result. That was wrong. Only the way the number is written changed.
 
 **Undo:** the command is the switch. Every earlier version goes on with the files, and a `compact` by one of them takes the new record out again.

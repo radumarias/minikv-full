@@ -399,7 +399,7 @@ fn names_that_are_taken() {
     std::fs::write(aside(3), "mine").unwrap();
     std::fs::set_permissions(aside(3), PermissionsExt::from_mode(0o444)).unwrap();
     std::fs::write(aside(4), "secret").unwrap();
-    std::fs::set_permissions(aside(4), PermissionsExt::from_mode(0)).unwrap();
+    std::fs::set_permissions(aside(4), PermissionsExt::from_mode(0o0)).unwrap();
     change(dir, "value-9-value");
     let damaged = std::fs::read(dir.join(DATA)).unwrap();
     // Whoever may read every file isn't stopped by `chmod`, so somebody else says it, if there is somebody else.
