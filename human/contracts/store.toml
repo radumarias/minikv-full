@@ -88,7 +88,7 @@ rust = "fn(&Store<D>) -> u64"
 on = "Store"
 name = "get"
 takes = ["a key"]
-returns = "the value, or nothing if there is no such key. It goes by the moment at which this store last looked at the clock: in `open`, `refresh`, `compact` or a write"
+returns = "the value, or nothing if there is no such key. It goes by the moment at which this store last looked at the clock: in `open`, `refresh`, `compact`, `swap` or a write"
 errors = "Limit, Damaged, Io"
 example = "get `milk`: `2`"
 rust = "fn(&Store<D>, &[u8]) -> Result<Option<Vec<u8>>, Error>"
@@ -126,6 +126,15 @@ returns = "the same as `write_timed`, but if the power goes before that, or some
 errors = "Limit, Damaged, Io"
 example = "del `old:7`, then put `new:7` `anna`, in a store with the number 5: 7"
 rust = "fn(&mut Store<D>, &[Write]) -> Result<u64, Error>"
+
+[[call]]
+on = "Store"
+name = "swap"
+takes = ["a key", "the old value", "the new value"]
+returns = "the number of this write, once the new value is safe on the disk. Nothing if the key has another value or none at the moment of this call, and then nothing changes. In both cases it looks at the clock. Like the other calls it goes by what this store knows: what another program wrote counts after a `refresh`"
+errors = "Limit, Damaged, Io"
+example = "`seat` is `free` in a store with the number 1. swap `seat` `free` `anna`: 2. The same with `bob` after that: nothing"
+rust = "fn(&mut Store<D>, &[u8], &[u8], &[u8]) -> Result<Option<u64>, Error>"
 
 [[call]]
 on = "Store"
@@ -230,6 +239,11 @@ example = "`minikv shop put milk 2` in a new store prints `ok 1`"
 say = "minikv <dir> put K V ttl SECONDS"
 answer = "`ok N` like the one above. The key is gone by itself that many seconds later. Exit code 0"
 example = "`minikv shop put session anna ttl 1800` prints `ok 3`, and half an hour later `get session` prints nothing"
+
+[[command]]
+say = "minikv <dir> swap K OLD NEW"
+answer = "`ok N` once the value NEW is safe on the disk, if the value of K was OLD. Exit code 0. Otherwise `no`, exit code 1, and nothing has changed"
+example = "`minikv shop swap seat free anna` prints `ok 2` if `seat` is `free`, and `minikv shop swap seat free bob` after that prints `no`"
 
 [[command]]
 say = "minikv <dir> del K"

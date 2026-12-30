@@ -82,6 +82,11 @@ answer = "as a line to a node: `ok N` in the same way, also if the key was missi
 example = "`del milk`: `ok 2`"
 
 [[command]]
+say = "swap K OLD NEW"
+answer = "as a line to a node: `ok N` in the same way, if the value of K was OLD, `no` if it was another one or there was no such key, or `retry`"
+example = "`swap seat free anna` when `seat` is `free`: `ok 2`. After that `swap seat free bob`: `no`"
+
+[[command]]
 say = "get K"
 answer = "as a line to a node: `value V`, or `none` if there is no such key, or `retry`"
 example = "`get milk`: `value 2`"
