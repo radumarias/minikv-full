@@ -16,6 +16,7 @@ The tests exist, but the agent that writes the code may not see them. For each c
 | [3. A batch that is all or nothing](../changes/0003-batch.md) | `human/acceptance/0003-batch.rs` | `b9fb4b2bab5a2a036fde2a573d1de5d74631abd6197aa7fcc21557fcccd761b8` |
 | The same with [4. The files stay small](../changes/0004-tidy.md): the comments name S12 at version 2 and S15 at version 3, and one check is corrected, see below. It joins in place of the one above | the same | `846e0e0d9561084581f11d9fc26a2aef55d4e4ca3e34e19d94022ed0b7ddad8b` |
 | [4. The files stay small by themselves](../changes/0004-tidy.md) | `human/acceptance/0004-tidy.rs` | `470704a88faf2932281e281db4a0f353f584e76f5f3cf099ef38e919063d5c54` |
+| [5. The same store on several computers](../changes/0005-nodes.md) | `human/acceptance/0005-nodes.rs` | `4a0f7009044be4060d839a7e1869b97694d8de52cd6584138c5d497dbd0db3ca` |
 
 The correction: a helper of the tests stopped with an error of its own where the contract says that there is simply nothing to read. That made the tests of S11 red although the program was right. Four lines of the helper changed. No test was added, taken away or asks for anything else. The person can compare the two files, which the session that wrote them keeps.
 
