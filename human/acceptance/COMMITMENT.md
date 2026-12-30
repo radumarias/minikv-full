@@ -17,7 +17,10 @@ The tests exist, but the agent that writes the code may not see them. For each c
 | The same with [4. The files stay small](../changes/0004-tidy.md): the comments name S12 at version 2 and S15 at version 3, and one check is corrected, see below. It joins in place of the one above | the same | `846e0e0d9561084581f11d9fc26a2aef55d4e4ca3e34e19d94022ed0b7ddad8b` |
 | [4. The files stay small by themselves](../changes/0004-tidy.md) | `human/acceptance/0004-tidy.rs` | `470704a88faf2932281e281db4a0f353f584e76f5f3cf099ef38e919063d5c54` |
 | [5. The same store on several computers](../changes/0005-nodes.md) | `human/acceptance/0005-nodes.rs` | `4a0f7009044be4060d839a7e1869b97694d8de52cd6584138c5d497dbd0db3ca` |
+| The same, corrected after the first build: N5 at version 2 in the comments, and two more tests, see below | the same | `6edf78053853a24780adf82af358ca0c220daaf0b7d743ed1bf977aa841e14e8` |
 
 The correction: a helper of the tests stopped with an error of its own where the contract says that there is simply nothing to read. That made the tests of S11 red although the program was right. Four lines of the helper changed. No test was added, taken away or asks for anything else. The person can compare the two files, which the session that wrote them keeps.
 
 The correction in the tests of 2 and 3, made with change 4 and before any code of it: one check asked for a little more than the contract promises, so a right program could fail there by chance. The same few lines changed in both files. No test was added or taken away, and none asks for more than before. The person gets the reason and can compare the files, which the session that wrote them keeps.
+
+The correction in the tests of 5, made after the first build was read: the comments name N5 at version 2, and two tests came in addition, one for N5 and one for N7, for what the review found. No other test was changed or taken away. The person gets the reason and can compare the files, which the session that wrote them keeps.
