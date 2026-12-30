@@ -29,6 +29,7 @@ impl<D: Disk> Node<D> {
             (peer.heard, peer.told) = (Some(self.now), None);
         }
         self.waiting.round = 0;
+        self.table.forget_ahead();
         let begin = Entry::Begin(self.any_number());
         self.add(begin);
     }

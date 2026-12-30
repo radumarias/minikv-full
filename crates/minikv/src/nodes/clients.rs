@@ -4,24 +4,25 @@ use super::journal::{Entry, Journal};
 use super::table::{value_at, Table};
 use super::{Node, Out, Role};
 use crate::lines::{parse, Line};
-use crate::store::{Change, Disk, Error, Write};
+use crate::store::{check_key, check_value, Change, Disk, Error, Write};
 use std::collections::VecDeque;
 
 /// Nobody waits longer for an answer.
 const PATIENCE: u64 = 3000;
 
-/// A `put` or `del` that is in the log.
+/// A `put` or `del` that is in the log, or a `swap` that became a `put`.
 struct Writer {
     number: u64,
     place: u64,
     until: u64,
 }
 
-/// A `get`.
+/// A `get`, or a `swap` that found another value. A `no` has to be as sure as a value.
 struct Looker {
     number: u64,
     until: u64,
-    key: Vec<u8>,
+    /// Nothing for a `swap`.
+    key: Option<Vec<u8>>,
     /// It comes behind the write at this place, and before the next one.
     place: u64,
     /// More than half have to say in this round or a later one that they know nobody else who leads.
@@ -46,6 +47,8 @@ pub(super) struct Waiting {
 enum Said<'a> {
     Get(&'a [u8]),
     Write(Change),
+    /// The key, the old value and the new one.
+    Swap(&'a [u8], &'a [u8], &'a [u8]),
 }
 
 fn retry(number: u64) -> Out {
@@ -53,13 +56,16 @@ fn retry(number: u64) -> Out {
 }
 
 /// What a line says, or why it is wrong. A `get` is written like a `del`.
-// rule: N4 v2
+// rule: N4 v2, N13 v1
 fn understand(line: &[u8]) -> Result<Said<'_>, &'static str> {
     if let Some(key) = line.strip_prefix(b"get ") {
         return parse(&[b"del ", key].concat()).map(|_| Said::Get(key));
     }
+    if let Some(words) = line.strip_prefix(b"swap ") {
+        return understand_swap(words);
+    }
     if !line.starts_with(b"put ") && !line.starts_with(b"del ") {
-        return Err("it isn't `put K V`, `del K` or `get K`");
+        return Err("it isn't `put K V`, `swap K OLD NEW`, `del K` or `get K`");
     }
     match parse(line)? {
         Line::Write(Write::Plain(change)) => Ok(Said::Write(change)),
@@ -67,27 +73,64 @@ fn understand(line: &[u8]) -> Result<Said<'_>, &'static str> {
     }
 }
 
+/// What stands behind `swap `.
+// rule: N13 v1
+fn understand_swap(words: &[u8]) -> Result<Said<'_>, &'static str> {
+    let mut words = words.splitn(3, |b| *b == b' ');
+    let (Some(key), Some(old), Some(new)) = (words.next(), words.next(), words.next()) else {
+        return Err("a space has to stand behind the key, and another one behind the old value");
+    };
+    match check_key(key).and_then(|()| check_value(old)).and_then(|()| check_value(new)) {
+        Err(Error::Limit(what)) => Err(what),
+        _ => Ok(Said::Swap(key, old, new)),
+    }
+}
+
 impl<D: Disk> Node<D> {
     // rule: N3 v1, N4 v2
-    pub(super) fn take_line(&mut self, number: u64, line: &[u8]) {
+    pub(super) fn take_line(&mut self, number: u64, line: &[u8]) -> Result<(), Error> {
         let said = match understand(line) {
             Ok(said) => said,
-            Err(what) => return self.output.push(Out::Answer(number, format!("error {what}").into_bytes())),
+            Err(what) => {
+                self.output.push(Out::Answer(number, format!("error {what}").into_bytes()));
+                return Ok(());
+            }
         };
         if self.role != Role::Leads {
-            return self.output.push(retry(number));
+            self.output.push(retry(number));
+            return Ok(());
         }
-        let until = self.now + PATIENCE;
         match said {
-            Said::Get(key) => self.waiting.add_looker(number, until, key, self.journal.last()),
-            Said::Write(change) => {
-                match &change {
-                    Change::Put(key, value) => self.add(Entry::Put(key, value)),
-                    Change::Del(key) => self.add(Entry::Del(key)),
-                }
-                self.waiting.writers.push_back(Writer { number, place: self.journal.last(), until });
-            }
+            Said::Get(key) => self.answer_later(number, Some(key.to_vec())),
+            Said::Write(Change::Put(key, value)) => self.write(number, Entry::Put(&key, &value)),
+            Said::Write(Change::Del(key)) => self.write(number, Entry::Del(&key)),
+            Said::Swap(key, old, new) if self.is_value(key, old)? => self.write(number, Entry::Put(key, new)),
+            Said::Swap(..) => self.answer_later(number, None),
         }
+        Ok(())
+    }
+
+    fn write(&mut self, number: u64, entry: Entry) {
+        self.add(entry);
+        self.waiting.writers.push_back(Writer { number, place: self.journal.last(), until: self.now + PATIENCE });
+    }
+
+    // rule: N2 v1
+    fn answer_later(&mut self, number: u64, key: Option<Vec<u8>>) {
+        let (until, place) = (self.now + PATIENCE, self.journal.last());
+        self.waiting.add_looker(number, until, key, place);
+    }
+
+    /// Whether this is the value of the key behind all writes in the log, also those of which nobody knows yet whether they count. A
+    /// write that comes next counts only if all of them do, so this is right whenever it matters.
+    // rule: N13 v1
+    fn is_value(&mut self, key: &[u8], value: &[u8]) -> Result<bool, Error> {
+        while self.table.next_ahead() <= self.journal.last() {
+            let bytes = self.journal.get(self.table.next_ahead())?;
+            self.table.look_ahead(&bytes)?;
+        }
+        let Some(place) = self.table.place_ahead(key) else { return Ok(false) };
+        Ok(value_at(&self.journal, place)? == value)
     }
 
     // rule: N3 v1
@@ -105,9 +148,9 @@ impl<D: Disk> Node<D> {
 
 impl Waiting {
     // rule: N2 v1
-    fn add_looker(&mut self, number: u64, until: u64, key: &[u8], place: u64) {
+    fn add_looker(&mut self, number: u64, until: u64, key: Option<Vec<u8>>, place: u64) {
         self.asks = true;
-        self.lookers.push_back(Looker { number, until, key: key.to_vec(), place, round: self.round + 1, found: None });
+        self.lookers.push_back(Looker { number, until, key, place, round: self.round + 1, found: None });
     }
 
     /// Whether the others have to be asked now, because somebody looks.
@@ -128,18 +171,19 @@ impl Waiting {
     // rule: N2 v1
     pub(super) fn look(&mut self, table: &Table) {
         while let Some(looker) = self.lookers.get_mut(self.found).filter(|l| l.place <= table.done) {
-            looker.found = Some(table.place(&looker.key));
+            looker.found = Some(looker.key.as_ref().and_then(|key| table.place(key)));
             self.found += 1;
         }
     }
 
-    /// Answers those who have looked, if this node still led after they had come.
+    /// Answers those who have looked, and those who heard `no`, if this node still led after they had come.
     // rule: N2 v1
     pub(super) fn shown<D: Disk>(&mut self, round: u64, journal: &Journal<D>, output: &mut Vec<Out>) -> Result<(), Error> {
-        while let Some(Looker { number, found: Some(place), .. }) = self.lookers.pop_front_if(|l| l.found.is_some() && l.round <= round) {
+        while let Some(Looker { number, key, found: Some(place), .. }) = self.lookers.pop_front_if(|l| l.found.is_some() && l.round <= round) {
             self.found -= 1;
             let answer = match place {
                 Some(place) => [b"value ", &value_at(journal, place)?[..]].concat(),
+                None if key.is_none() => b"no".to_vec(),
                 None => b"none".to_vec(),
             };
             output.push(Out::Answer(number, answer));

@@ -200,14 +200,19 @@ fn an_old_leader_swaps_nothing() {
 
 /// Asks these nodes again and again while only they talk with each other. The first answer that isn't `retry`.
 fn ask_these(nodes: &mut [Node<SimDisk>], now: &mut u64, who: &[usize], line: &[u8]) -> Vec<u8> {
-    for number in 1_000_000..1_002_000 {
+    who_answers(nodes, now, who, line).1
+}
+
+fn who_answers(nodes: &mut [Node<SimDisk>], now: &mut u64, who: &[usize], line: &[u8]) -> (usize, Vec<u8>) {
+    let start = *now;
+    while *now < start + 10_000 {
         *now += 5;
-        who.iter().for_each(|n| nodes[*n].line(number, line));
+        who.iter().for_each(|n| nodes[*n].line(1_000_000 + *now, line));
         for n in who {
             for out in nodes[*n].work(*now).unwrap() {
                 match out {
                     Out::Send(to, bytes) if who.contains(&to) => nodes[to].message(*n, &bytes),
-                    Out::Answer(number, text) if number >= 1_000_000 && text != b"retry" => return text,
+                    Out::Answer(number, text) if number > 1_000_000 + start && text != b"retry" => return (*n, text),
                     _ => {}
                 }
             }
@@ -242,6 +247,32 @@ fn a_swap_that_nobody_knows_to_count() {
     }
 }
 
+/// A node leads, and has writes in its log that don't count in the end. Later it leads again, and must not go by them.
+// rule: N13 v1, N2 v1
+#[test]
+fn who_leads_again_forgets_what_did_not_count() {
+    let (mut nodes, mut now, first) = three();
+    let others: Vec<usize> = (0..3).filter(|n| *n != first).collect();
+    for number in 1..20 {
+        nodes[first].line(number, format!("swap a {} {number}", if number == 1 { "old".into() } else { (number - 1).to_string() }).as_bytes());
+    }
+    now += 5;
+    assert!(!nodes[first].work(now).unwrap().iter().any(|out| matches!(out, Out::Answer(..))), "nobody else has them");
+    for _ in 0..20 {
+        assert!(ask_these(&mut nodes, &mut now, &others, b"put b 7").starts_with(b"ok "));
+    }
+    // The other two are there in turn, until the first one leads.
+    let leads = (0..100).any(|round| {
+        talk(&mut nodes, &mut now, 1000, &mut vec![]);
+        who_answers(&mut nodes, &mut now, &[first, others[round % 2]], b"get a") == (first, b"value old".to_vec())
+    });
+    assert!(leads);
+    let pair = [first, others[0]];
+    assert_eq!(ask_these(&mut nodes, &mut now, &pair, b"swap a 7 wrong"), b"no");
+    assert_eq!(who_answers(&mut nodes, &mut now, &pair, b"get a"), (first, b"value old".to_vec()));
+    assert!(who_answers(&mut nodes, &mut now, &pair, b"swap a old new").1.starts_with(b"ok "));
+}
+
 /// Lines that come at the same moment are carried out one after the other, though nothing of them is safe yet.
 // rule: N13 v1, N4 v2
 #[test]
@@ -255,6 +286,12 @@ fn swaps_that_come_together() {
     let short: Vec<&str> = said.iter().map(|a| if a.starts_with("ok ") { "ok" } else { a }).collect();
     assert_eq!(short, ["ok", "ok", "no", "ok", "value 4", "ok", "no", "ok", "ok"]);
     assert_eq!(node.ask(&[b"swap a 5 6", b"swap a 5 7", b"get a"])[1..], [b"no".to_vec(), b"value 6".to_vec()]);
+    // So long that the disk holds it in two parts.
+    let long = "v".repeat(1_000_000);
+    let lines = [format!("put l {long}"), format!("swap l {long}v 1"), format!("swap l {long} {long}"), "swap l v 2".into(), format!("swap l {long} 3")];
+    let said = node.ask(&lines.each_ref().map(|l| l.as_bytes()));
+    assert!(said[1].starts_with(b"error ") && said[3] == b"no", "{said:?}");
+    assert!([0, 2, 4].iter().all(|n| said[*n].starts_with(b"ok ")), "{said:?}");
     // Another life finds it on the disk.
     drop(node);
     assert_eq!(Alone::new(&disk).ask(&[b"swap a 5 7", b"get a"]), [b"no".to_vec(), b"value 6".to_vec()]);
@@ -510,6 +547,22 @@ fn damage_is_never_answered_from() {
         }
     }
     panic!("nobody noticed the damage");
+}
+
+// rule: N13 v1, N11 v1
+#[test]
+fn a_swap_from_a_damaged_value() {
+    for line in ["swap b 2 3", "swap b 9 3"] {
+        let disk = SimDisk::default();
+        let mut node = Alone::new(&disk);
+        node.ask(&[b"put a 1", b"put b 2"]);
+        let mut bytes = disk.bytes("minikv.data").unwrap();
+        let place = bytes.windows(2).rposition(|w| w == b"b2").unwrap() + 1;
+        bytes[place] = b'9';
+        disk.damage("minikv.data", Some(bytes));
+        node.0.line(1, line.as_bytes());
+        assert!(matches!(node.0.work(node.1 + 1), Err(Error::Damaged(_))), "{line}");
+    }
 }
 
 /// Tells the stories of these seeds, four at the same time.

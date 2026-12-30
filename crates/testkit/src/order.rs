@@ -53,65 +53,118 @@ pub fn fits_one_order(all: &[Asked]) -> bool {
 
 /// The same, or nothing if there are too many to try.
 pub fn look_for_an_order(all: &[Asked]) -> Option<bool> {
-    // The values that somebody saw, or that a swap needs.
-    let matter = |a: &Asked| match &a.what {
-        What::Saw(value) => Some(value.clone()),
-        What::Swapped(old, _) => Some(Some(old.clone())),
-        _ => None,
-    };
-    let matters: HashSet<Option<String>> = all.iter().filter_map(matter).collect();
-    // Any other value can be the reason why a swap didn't work.
-    let any_matters = all.iter().any(|a| matches!(a.what, What::WasNot(_)));
-    let makes = |a: &Asked| match &a.what {
-        What::Wrote(value) => Some(value.clone()),
-        What::Swapped(_, new) => Some(Some(new.clone())),
-        _ => None,
-    };
-    // Where nobody saw what may have been written, it makes no difference.
-    let useless = |a: &Asked| a.maybe && !makes(a).is_some_and(|value| any_matters || matters.contains(&value));
-    let done: Vec<bool> = all.iter().map(useless).collect();
+    let search = Search { all, spare: spare(all) };
     let mut tried = HashSet::new();
-    let mut open = vec![(done, None::<String>)];
+    let mut open = vec![(vec![false; all.len()], None::<String>)];
     while let Some((mut done, value)) = open.pop() {
-        look_around(all, &mut done, &value);
-        if done.iter().all(|d| *d) {
+        search.look_around(&mut done, &value);
+        if (0..all.len()).all(|n| done[n] || search.spare[n]) {
             return Some(true);
         }
         if tried.len() > MOST {
             return None;
         }
-        if !tried.insert((done.clone(), value.clone())) {
-            continue;
-        }
-        // The last one is tried first, and that is what happened for sure.
-        let (maybe, sure): (Vec<usize>, Vec<usize>) = ready(all, &done).into_iter().partition(|n| all[*n].maybe);
-        for next in maybe.into_iter().chain(sure) {
-            let mut then = done.clone();
-            then[next] = true;
-            if all[next].maybe {
-                open.push((then.clone(), value.clone()));
-            }
-            if let Some(new) = all[next].what.after(&value) {
-                open.push((then, new));
-            }
+        if tried.insert((done.clone(), value.clone())) {
+            search.go_on(&done, &value, &mut open);
         }
     }
     Some(false)
 }
 
-/// Everybody who looks and sees this value can do that now, and everybody who misses another one.
-fn look_around(all: &[Asked], done: &mut [bool], value: &Option<String>) {
-    let fits = |n: &usize| all[*n].what.changes_nothing() && all[*n].what.after(value).is_some();
-    while let Some(next) = ready(all, done).into_iter().find(fits) {
-        done[next] = true;
+/// Those that may have happened, and nobody saw what they wrote. They matter only as the reason why a swap missed its value.
+fn spare(all: &[Asked]) -> Vec<bool> {
+    let needs = |a: &Asked| match &a.what {
+        What::Saw(value) => Some(value.clone()),
+        What::Swapped(old, _) | What::WasNot(old) => Some(Some(old.clone())),
+        What::Wrote(_) => None,
+    };
+    let needed: HashSet<Option<String>> = all.iter().filter_map(needs).collect();
+    let is_seen = |a: &Asked| match &a.what {
+        What::Wrote(value) => needed.contains(value),
+        What::Swapped(_, new) => needed.contains(&Some(new.clone())),
+        What::Saw(_) | What::WasNot(_) => false,
+    };
+    all.iter().map(|a| a.maybe && !is_seen(a)).collect()
+}
+
+struct Search<'a> {
+    all: &'a [Asked],
+    spare: Vec<bool>,
+}
+
+/// What was done already, and the value that it left.
+type State = (Vec<bool>, Option<String>);
+
+impl Search<'_> {
+    /// Everybody who looks and sees this value can do that now, and everybody who misses another one.
+    fn look_around(&self, done: &mut [bool], value: &Option<String>) {
+        let fits = |n: &usize| self.all[*n].what.changes_nothing() && self.all[*n].what.after(value).is_some();
+        while let Some(next) = self.ready(done).into_iter().find(fits) {
+            done[next] = true;
+        }
+    }
+
+    /// All that can come next. What is pushed last is tried first, and that is what happened for sure.
+    fn go_on(&self, done: &[bool], value: &Option<String>, open: &mut Vec<State>) {
+        let ready = self.ready(done);
+        if ready.iter().any(|n| matches!(&self.all[*n].what, What::WasNot(_))) {
+            open.extend(self.reasons(done, value).into_iter().map(|n| self.carry_out(n, done, value).expect("it was looked at")));
+        }
+        let (maybe, sure): (Vec<usize>, Vec<usize>) = ready.into_iter().partition(|n| self.all[*n].maybe);
+        for next in maybe.into_iter().chain(sure) {
+            if self.all[next].maybe {
+                open.push((with(next, done), value.clone()));
+            }
+            open.extend(self.carry_out(next, done, value));
+        }
+    }
+
+    fn carry_out(&self, next: usize, done: &[bool], value: &Option<String>) -> Option<State> {
+        self.all[next].what.after(value).map(|new| (with(next, done), new))
+    }
+
+    /// Those that can be the next: nothing that is still open was answered before they were asked.
+    fn ready(&self, done: &[bool]) -> Vec<usize> {
+        let first_end = self.first_end(done);
+        let is_done = |before: usize| done[before] || self.spare[before];
+        let may = |n: &usize| !done[*n] && !self.spare[*n] && self.all[*n].start <= first_end && self.all[*n].after.is_none_or(is_done);
+        (0..self.all.len()).filter(may).collect()
+    }
+
+    fn first_end(&self, done: &[bool]) -> u64 {
+        (0..self.all.len()).filter(|n| !done[*n] && !self.spare[*n]).map(|n| self.all[n].end).min().unwrap_or(u64::MAX)
+    }
+
+    /// Somebody missed the value that is there, so something that nobody saw may have come before. It makes no difference which
+    /// one it is, so it is the one that can wait least, of the writes and of the swaps.
+    fn reasons(&self, done: &[bool], value: &Option<String>) -> Vec<usize> {
+        let first_end = self.first_end(done);
+        let last_start = (0..self.all.len()).filter(|n| done[*n]).map(|n| self.all[n].start).max().unwrap_or(0);
+        let mut passed = vec![false; self.all.len()];
+        for n in (0..self.all.len()).filter(|n| done[*n]) {
+            // The lines in front of it on the same connection can't come any more.
+            let mut line = self.all[n].after;
+            while let Some(before) = line {
+                passed[before] = true;
+                line = self.all[before].after;
+            }
+        }
+        let may = |n: &usize| {
+            let a = &self.all[*n];
+            self.spare[*n] && !done[*n] && !passed[*n] && a.start <= first_end && last_start <= a.end && a.what.after(value).is_some_and(|new| new != *value)
+        };
+        let of_kind = |is_swap: bool| {
+            let is_right = move |n: &usize| matches!(self.all[*n].what, What::Swapped(..)) == is_swap;
+            (0..self.all.len()).filter(may).filter(is_right).min_by_key(|n| self.all[*n].end)
+        };
+        of_kind(false).into_iter().chain(of_kind(true)).collect()
     }
 }
 
-/// Those that can be the next: nothing that is still open was answered before they were asked.
-fn ready(all: &[Asked], done: &[bool]) -> Vec<usize> {
-    let first_end = (0..all.len()).filter(|n| !done[*n]).map(|n| all[n].end).min().unwrap_or(u64::MAX);
-    let may = |n: &usize| !done[*n] && all[*n].start <= first_end && all[*n].after.is_none_or(|before| done[before]);
-    (0..all.len()).filter(may).collect()
+fn with(next: usize, done: &[bool]) -> Vec<bool> {
+    let mut then = done.to_vec();
+    then[next] = true;
+    then
 }
 
 #[cfg(test)]
@@ -148,7 +201,7 @@ mod tests {
         let swap = |start, end, old: &str, new: &str| asked(start, end, What::Swapped(old.into(), new.into()));
         let was_not = |start, end, old: &str| asked(start, end, What::WasNot(old.into()));
         let free = asked(0, 1, wrote("free"));
-        let fits = |more: &[Asked]| fits_one_order(&[&[free.clone()], more].concat());
+        let fits = |more: &[Asked]| fits_one_order(&[std::slice::from_ref(&free), more].concat());
         assert!(fits(&[swap(2, 9, "free", "a"), was_not(2, 9, "free"), asked(10, 11, saw("a"))]));
         assert!(!fits(&[swap(2, 9, "free", "a"), swap(2, 9, "free", "b")]), "two won");
         assert!(!fits(&[swap(2, 3, "free", "a"), asked(4, 5, saw("free"))]), "the winner is gone");
@@ -162,6 +215,14 @@ mod tests {
             assert!(!fits(&[maybe(end), was_not(4, 5, "free"), swap(6, 7, "free", "b")]));
             assert!(!fits(&[maybe(end), was_not(4, 5, "free"), asked(6, 7, saw("free"))]));
         }
+        let lost = |n: usize, end| Asked { maybe: true, ..asked(2, end, wrote(&format!("lost{n}"))) };
+        assert!(fits(&[lost(0, 3), was_not(3, 5, "free"), swap(6, 7, "lost0", "b")]));
+        assert!(fits(&[lost(1, 3), was_not(3, 5, "free"), asked(3, 5, saw("free"))]));
+        assert!(!fits(&[lost(1, 3), was_not(3, 5, "free"), asked(6, 7, saw("free"))]), "nobody brought it back");
+        assert!(!fits(&[lost(1, 3), asked(4, 5, saw("free")), was_not(6, 7, "free")]), "too late to be the reason");
+        let line = Asked { after: Some(1), ..asked(2, 4, saw("free")) };
+        assert!(!fits(&[lost(1, u64::MAX), line.clone(), was_not(5, 6, "free")]), "it comes before the line behind it");
+        assert!(fits(&[lost(1, u64::MAX), line, was_not(5, 6, "free"), lost(2, u64::MAX)]));
         let of_other = Asked { maybe: true, ..swap(2, 3, "other", "a") };
         assert!(!fits(&[of_other, asked(4, 5, saw("a"))]), "it can't have worked");
     }

@@ -4,15 +4,15 @@ use crate::folder::{is_there, lock, make, make_names_safe, Folder};
 use crate::lines::{parse, seconds, Line, Lines};
 use crate::network::{hold, is_of_node, of_node, run as run_node};
 use crate::nodes::{Known, MAX_NODES};
-use crate::store::{check_key, check_write, Change, Error, Store, Write, DATA};
+use crate::store::{check_key, check_value, check_write, Change, Error, Store, Write, DATA};
 use std::ffi::OsStr;
 use std::fmt;
 use std::io::{self, BufWriter, Read, Write as Output};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-const USAGE: &str = "type it like this: minikv <dir> put K V [ttl SECONDS] | del K | get K | scan | compact | load | batch | node ID ADDR,ADDR,...
-K has 1 to 1024 bytes, V has 0 to 1,000,000 bytes, SECONDS is a whole number from 1 to 1000000000, and `load` reads lines like `put K V`, `put K V ttl SECONDS`, `del K` and `compact`. `batch` reads the same but `compact`, and carries out all of them or none. `node` runs one node of a group: \
+const USAGE: &str = "type it like this: minikv <dir> put K V [ttl SECONDS] | swap K OLD NEW | del K | get K | scan | compact | load | batch | node ID ADDR,ADDR,...
+K has 1 to 1024 bytes, V, OLD and NEW have 0 to 1,000,000 bytes, SECONDS is a whole number from 1 to 1000000000, and `load` reads lines like `put K V`, `put K V ttl SECONDS`, `del K` and `compact`. `batch` reads the same but `compact`, and carries out all of them or none. `node` runs one node of a group: \
 each ADDR is host:port, there are at most 7, and ID is the place of this node in the list, counted from 0";
 
 /// A batch with more lines or more bytes is refused, so that a mistake in a script can't fill the memory.
@@ -56,9 +56,18 @@ fn trouble(e: io::Error) -> Stop {
     Stop::Store(Error::Io(e))
 }
 
+/// Store the new value under this key if it has the old one.
+#[derive(Debug)]
+struct Swap {
+    key: Vec<u8>,
+    old: Vec<u8>,
+    new: Vec<u8>,
+}
+
 #[derive(Debug)]
 enum Command {
     Write(Write),
+    Swap(Swap),
     Get(Vec<u8>),
     Scan,
     Compact,
@@ -84,9 +93,8 @@ fn understand(args: &[Vec<u8>]) -> Result<(PathBuf, Command), Stop> {
 
 fn command(words: &[&[u8]]) -> Option<Command> {
     Some(match words {
-        [b"put", key, value] => Command::Write(Write::Plain(Change::Put(key.to_vec(), value.to_vec()))),
-        [b"put", key, value, b"ttl", digits] => Command::Write(Write::PutFor(key.to_vec(), value.to_vec(), seconds(digits))),
-        [b"del", key] => Command::Write(Write::Plain(Change::Del(key.to_vec()))),
+        [b"put" | b"del", ..] => Command::Write(simple_write(words)?),
+        [b"swap", key, old, new] => Command::Swap(Swap { key: key.to_vec(), old: old.to_vec(), new: new.to_vec() }),
         [b"get", key] => Command::Get(key.to_vec()),
         [b"scan"] => Command::Scan,
         [b"compact"] => Command::Compact,
@@ -97,10 +105,20 @@ fn command(words: &[&[u8]]) -> Option<Command> {
     })
 }
 
+fn simple_write(words: &[&[u8]]) -> Option<Write> {
+    match words {
+        [b"put", key, value] => Some(Write::Plain(Change::Put(key.to_vec(), value.to_vec()))),
+        [b"put", key, value, b"ttl", digits] => Some(Write::PutFor(key.to_vec(), value.to_vec(), seconds(digits))),
+        [b"del", key] => Some(Write::Plain(Change::Del(key.to_vec()))),
+        _ => None,
+    }
+}
+
 // rule: S7 v2
 fn check_command(command: &Command) -> Result<(), Stop> {
     match command {
         Command::Write(what) => Ok(check_write(what)?),
+        Command::Swap(Swap { key, old, new }) => Ok(check_key(key).and_then(|()| check_value(old)).and_then(|()| check_value(new))?),
         Command::Get(key) => Ok(check_key(key)?),
         Command::Node(Err(what)) => Err(Stop::Typed(format!("{what}\n{USAGE}"))),
         _ => Ok(()),
@@ -137,20 +155,25 @@ fn is_address(text: &str) -> bool {
 pub(crate) fn run(args: &[Vec<u8>], input: impl Read, out: impl Output) -> Result<u8, Stop> {
     let (dir, command) = understand(args)?;
     let mut out = BufWriter::with_capacity(1 << 16, out);
-    let code = match command {
-        Command::Get(key) => get(&dir, &key, &mut out),
-        Command::Scan => scan(&dir, &mut out),
-        Command::Load => load(&dir, input, &mut out),
-        Command::Write(what) => write(&dir, &mut out, |store| store.write_timed(&[what])),
-        Command::Compact => write(&dir, &mut out, Store::compact),
-        Command::Batch => batch(&dir, input, &mut out),
-        Command::Node(node) => {
-            // What is wrong was told already.
-            node.map_or(Ok(2), |(id, list)| run_node(&dir, id, list).map(|()| 0).map_err(Stop::Store))
-        }
-    }?;
+    let code = carry_out_command(&dir, command, input, &mut out)?;
     out.flush().map_err(Stop::Answer)?;
     Ok(code)
+}
+
+fn carry_out_command(dir: &Path, command: Command, input: impl Read, out: &mut impl Output) -> Result<u8, Stop> {
+    match command {
+        Command::Get(key) => get(dir, &key, out),
+        Command::Scan => scan(dir, out),
+        Command::Load => load(dir, input, out),
+        Command::Write(what) => write(dir, out, |store| store.write_timed(&[what])),
+        Command::Swap(what) => swap(dir, &what, out),
+        Command::Compact => write(dir, out, Store::compact),
+        Command::Batch => batch(dir, input, out),
+        Command::Node(node) => {
+            // What is wrong was told already.
+            node.map_or(Ok(2), |(id, list)| run_node(dir, id, list).map(|()| 0).map_err(Stop::Store))
+        }
+    }
 }
 
 /// What `get` and `scan` look at.
@@ -251,6 +274,27 @@ fn write(dir: &Path, out: &mut impl Output, step: impl FnOnce(&mut Store<Folder>
     };
     answer(out, &[number]).map_err(Stop::Answer)?;
     Ok(0)
+}
+
+/// Nobody else gets between the look and the write, because the folder is locked. Without a folder there is no old value, and none is
+/// made.
+// rule: S20 v1, S9 v1, S8 v1
+fn swap(dir: &Path, Swap { key, old, new }: &Swap, out: &mut impl Output) -> Result<u8, Stop> {
+    let number = if is_there(dir).map_err(trouble)? {
+        // Also for a `no`, because it shows that another value is there, and that has to stay. Without a file there is none.
+        if dir.join(DATA).exists() {
+            make_names_safe(dir).map_err(trouble)?;
+        }
+        let _lock = lock(dir).map_err(trouble)?;
+        open_to_write(dir)?.swap(key, old, new)?
+    } else {
+        None
+    };
+    match number {
+        Some(number) => answer(out, &[number]).map(|()| 0),
+        None => writeln!(out, "no").map(|()| 1),
+    }
+    .map_err(Stop::Answer)
 }
 
 /// Carries out the lines as they come. It holds the folder only while it writes, never while it waits or prints.

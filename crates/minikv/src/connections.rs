@@ -1,7 +1,7 @@
 //! What comes in: the lines of clients, and the messages of other nodes. Each client has two threads, one that reads its lines and
 //! one that writes the answers in the order of the lines. So a client that is slow holds up nobody else.
 
-use crate::lines::LONGEST;
+use crate::lines::{LONGEST, LONGEST_SWAP};
 use crate::network::{Event, Shared, HELLO};
 use crate::store::MAX_VALUE;
 use std::collections::BTreeMap;
@@ -130,6 +130,12 @@ enum Line {
     TooLong,
 }
 
+/// How long a line can be that begins like this.
+// rule: N4 v2, N13 v1
+fn longest(line: &[u8]) -> usize {
+    if line.starts_with(b"swap ") { LONGEST_SWAP } else { LONGEST }
+}
+
 /// The next line, or nothing if there is no whole one any more. What is too long to be right isn't kept.
 // rule: N4 v2, N8 v1
 fn next_line(input: &mut impl BufRead, mut on_bytes: impl FnMut()) -> io::Result<Option<Line>> {
@@ -146,11 +152,12 @@ fn next_line(input: &mut impl BufRead, mut on_bytes: impl FnMut()) -> io::Result
         on_bytes();
         let end = bytes.iter().position(|b| *b == b'\n');
         let part = &bytes[..end.unwrap_or(bytes.len())];
-        too_long |= line.len() + part.len() > LONGEST;
+        if !too_long {
+            line.extend(part);
+            too_long = line.len() > longest(&line);
+        }
         if too_long {
             line = vec![];
-        } else {
-            line.extend(part);
         }
         let used = part.len() + usize::from(end.is_some());
         input.consume(used);

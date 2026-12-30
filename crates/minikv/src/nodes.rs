@@ -144,7 +144,7 @@ impl<D: Disk> Node<D> {
         }
         for input in std::mem::take(&mut self.input) {
             match input {
-                In::Line(number, line) => self.take_line(number, &line),
+                In::Line(number, line) => self.take_line(number, &line)?,
                 In::Message(from, bytes) => self.take_message(from, &bytes),
             }
         }

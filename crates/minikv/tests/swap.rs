@@ -223,7 +223,10 @@ fn trouble_at_every_call() {
             assert_eq!(store.swap(b"seat", b"free", b"bob").unwrap(), (number == 2).then_some(3));
             disk.lose_power(&mut Random::new(seed + 100));
             let last = Store::open(disk).unwrap().get(b"seat").unwrap().unwrap();
-            assert_eq!(last, if number == 2 { b"bob".to_vec() } else { b"anna".to_vec() });
+            // After an error of the disk a write without an `ok` may still go, though it was seen. The contract has that under
+            // "Out of scope".
+            let may_go = fault != Fault::Killed && number == 3 && last == b"free";
+            assert!(may_go || last == if number == 2 { b"bob".to_vec() } else { b"anna".to_vec() }, "call {call}: {last:?}");
             (kept, done) = (kept + 3 - number, done + number - 2);
         }
     }

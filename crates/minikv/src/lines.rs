@@ -6,6 +6,8 @@ use std::io::{ErrorKind, Read, Result};
 /// The longest line that can be right, but for the digits of its SECONDS: `put `, a key, a space, a value and ` ttl `.
 pub(crate) const LONGEST: usize = 4 + MAX_KEY + 1 + MAX_VALUE + TTL.len();
 const TTL: &[u8] = b" ttl ";
+/// The same for a line that begins with `swap `, which only nodes know. It has two values.
+pub(crate) const LONGEST_SWAP: usize = 5 + MAX_KEY + 1 + MAX_VALUE + 1 + MAX_VALUE;
 /// As much is read at once.
 const PIECE: usize = 1 << 20;
 

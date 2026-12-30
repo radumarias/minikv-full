@@ -21,9 +21,19 @@ impl From<Entry<'_>> for Step {
     }
 }
 
+fn read(bytes: &[u8]) -> Result<Step, Error> {
+    let (_, entry) = Entry::from_bytes(bytes).ok_or_else(|| damaged("a write can't be read"))?;
+    Ok(entry.into())
+}
+
 #[derive(Default)]
 pub(crate) struct Table {
     places: HashMap<Vec<u8>, u64>,
+    /// What the writes behind `done` will leave, as far as somebody asked for it: for each of their keys the place of its last
+    /// write, and whether that is a `put`.
+    ahead: HashMap<Vec<u8>, (u64, bool)>,
+    /// Up to this place they are in `ahead`.
+    looked: u64,
     /// How many writes of clients were carried out.
     pub number: u64,
     /// The place of the last write that was carried out.
@@ -39,8 +49,7 @@ impl Table {
     /// Carries out the next write.
     // rule: N2 v1
     pub(crate) fn carry_out(&mut self, bytes: &[u8]) -> Result<(), Error> {
-        let (_, entry) = Entry::from_bytes(bytes).ok_or_else(|| damaged("a write can't be read"))?;
-        self.take(entry.into());
+        self.take(read(bytes)?);
         Ok(())
     }
 
@@ -48,10 +57,52 @@ impl Table {
         self.done += 1;
         match step {
             Step::Begin => return,
-            Step::Put(key) => drop(self.places.insert(key, self.done)),
-            Step::Del(key) => drop(self.places.remove(&key)),
+            Step::Put(key) => {
+                self.is_no_more_ahead(&key);
+                self.places.insert(key, self.done);
+            }
+            Step::Del(key) => {
+                self.is_no_more_ahead(&key);
+                self.places.remove(&key);
+            }
         }
         self.number += 1;
+    }
+
+    fn is_no_more_ahead(&mut self, key: &[u8]) {
+        if self.ahead.get(key).is_some_and(|(place, _)| *place == self.done) {
+            self.ahead.remove(key);
+        }
+    }
+
+    /// The place of the next write that has to be looked at, before anybody can say what all of them leave.
+    pub(crate) fn next_ahead(&self) -> u64 {
+        self.looked.max(self.done) + 1
+    }
+
+    /// Looks at the next write that isn't carried out yet.
+    // rule: N13 v1
+    pub(crate) fn look_ahead(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        let place = self.next_ahead();
+        match read(bytes)? {
+            Step::Begin => {}
+            Step::Put(key) => drop(self.ahead.insert(key, (place, true))),
+            Step::Del(key) => drop(self.ahead.insert(key, (place, false))),
+        }
+        self.looked = place;
+        Ok(())
+    }
+
+    /// The writes behind `done` may be other ones now.
+    pub(crate) fn forget_ahead(&mut self) {
+        self.ahead.clear();
+        self.looked = 0;
+    }
+
+    /// Where the value of this key stands after all writes that were looked at.
+    // rule: N13 v1
+    pub(crate) fn place_ahead(&self, key: &[u8]) -> Option<u64> {
+        self.ahead.get(key).map_or_else(|| self.place(key), |(place, is_put)| is_put.then_some(*place))
     }
 
     /// Where the value of this key stands.
