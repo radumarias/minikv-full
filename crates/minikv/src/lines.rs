@@ -24,11 +24,10 @@ pub(crate) fn parse(line: &[u8]) -> std::result::Result<Line, &'static str> {
         return Ok(Line::Compact);
     }
     let write = if let Some(rest) = line.strip_prefix(b"put ") {
-        let space = rest.iter().position(|b| *b == b' ').ok_or("there is no space behind the key")?;
-        let (key, text) = (rest[..space].to_vec(), &rest[space + 1..]);
+        let (key, text) = split_key(rest).ok_or("there is no space behind the key")?;
         match split_time(text) {
-            Some((value, digits)) => Write::PutFor(key, value.to_vec(), seconds(digits)),
-            None => Write::Plain(Change::Put(key, text.to_vec())),
+            Some((value, digits)) => Write::PutFor(key.to_vec(), value.to_vec(), seconds(digits)),
+            None => Write::Plain(Change::Put(key.to_vec(), text.to_vec())),
         }
     } else if let Some(key) = line.strip_prefix(b"del ") {
         if key.contains(&b' ') {
@@ -44,12 +43,27 @@ pub(crate) fn parse(line: &[u8]) -> std::result::Result<Line, &'static str> {
     }
 }
 
+/// The key, and the text behind it and its space.
+// rule: S5 v2
+fn split_key(rest: &[u8]) -> Option<(&[u8], &[u8])> {
+    let space = rest.iter().position(|b| *b == b' ')?;
+    Some((&rest[..space], &rest[space + 1..]))
+}
+
 /// The value and the digits of the SECONDS, if the text ends with ` ttl ` and digits.
 // rule: S5 v2
-pub(crate) fn split_time(text: &[u8]) -> Option<(&[u8], &[u8])> {
+fn split_time(text: &[u8]) -> Option<(&[u8], &[u8])> {
     let digits = text.iter().rev().take_while(|b| b.is_ascii_digit()).count();
     let (before, digits) = text.split_at(text.len() - digits);
     before.strip_suffix(TTL).filter(|_| !digits.is_empty()).map(|value| (value, digits))
+}
+
+/// Where the SECONDS begin in a line that is longer than LONGEST, if it can be right because of them.
+// rule: S5 v2, S7 v2, N4 v3
+pub(crate) fn begin_of_seconds(line: &[u8]) -> Option<usize> {
+    let (_, text) = split_key(line.strip_prefix(b"put ")?)?;
+    let (_, digits) = split_time(text)?;
+    Some(line.len() - digits.len()).filter(|begin| *begin <= LONGEST)
 }
 
 /// The number that these digits make, or one that is not allowed if they make none or a very large one.
@@ -114,10 +128,8 @@ impl<R: Read> Lines<R> {
         let digits = if self.zeros > 0 {
             &self.rest[self.zeros..]
         } else {
-            match split_time(&self.rest) {
-                Some((before, digits)) if before.len() + TTL.len() <= LONGEST => digits,
-                _ => return false,
-            }
+            let Some(begin) = begin_of_seconds(&self.rest) else { return false };
+            &self.rest[begin..]
         };
         let zeros = digits.iter().take_while(|b| **b == b'0').count();
         let others = &digits[zeros..];

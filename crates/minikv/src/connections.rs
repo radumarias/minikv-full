@@ -1,7 +1,7 @@
 //! What comes in: the lines of clients, and the messages of other nodes. Each client has two threads, one that reads its lines and
 //! one that writes the answers in the order of the lines. So a client that is slow holds up nobody else.
 
-use crate::lines::{split_time, LONGEST, LONGEST_SWAP};
+use crate::lines::{begin_of_seconds, LONGEST, LONGEST_SWAP};
 use crate::network::{Event, Shared, HELLO};
 use crate::store::MAX_VALUE;
 use std::collections::BTreeMap;
@@ -151,19 +151,12 @@ impl Time {
         if self.digits.is_none() && line.len() <= LONGEST {
             return true;
         }
-        self.digits = self.digits.or_else(|| begin_of_digits(line));
+        self.digits = self.digits.or_else(|| begin_of_seconds(line));
         let Some(begin) = self.digits else { return false };
         let zeros = line[begin..].iter().take_while(|b| **b == b'0').count();
         line.drain(begin..(begin + zeros).min(line.len() - 1));
         line.len() - begin <= MOST_DIGITS && line[begin..].iter().all(u8::is_ascii_digit)
     }
-}
-
-/// Where the SECONDS of this long line begin, if they are what makes it so long.
-// rule: N4 v3, S7 v2
-fn begin_of_digits(line: &[u8]) -> Option<usize> {
-    let (_, digits) = split_time(line).filter(|_| line.starts_with(b"put "))?;
-    Some(line.len() - digits.len()).filter(|begin| *begin <= LONGEST)
 }
 
 /// The next line, or nothing if there is no whole one any more. What is too long to be right isn't kept.
@@ -472,6 +465,8 @@ mod tests {
             3 => vec![],
             _ => b"a".to_vec(),
         });
+        line.extend(if random.one_in(5) { &b""[..] } else { b" " });
+        let value = line.len();
         for _ in 0..random.below(9) {
             let room = [LONGEST, 1_000_000, 1_000_000 + line.len(), LONGEST + 40_000, LONGEST_SWAP][random.below(5) as usize];
             let many = (room + 12).saturating_sub(line.len() + random.below(24) as usize);
@@ -481,6 +476,12 @@ mod tests {
                 3 => line.extend(vec![b'0'; random.below(20) as usize]),
                 n => line.extend([" ttl ", " ttl ", " ttl ", " ", "ttl", "5", "1000000000", "v"][n as usize - 4].as_bytes()),
             }
+        }
+        // Few lines are right by chance, and hardly any with very many zeros.
+        if random.one_in(4) {
+            line.truncate(value + 999_999 + random.below(3) as usize);
+            let zeros = [0, 3, 30_000, LONGEST][random.below(4) as usize];
+            line.extend([b" ttl ", &vec![b'0'; zeros][..], [&b"60"[..], b"1000000000", b"1000000001"][random.below(3) as usize]].concat());
         }
         line
     }
