@@ -14,6 +14,8 @@ After: `minikv <dir> repair` makes it what it was right after the last write bef
 
 **What it costs.** 43 bytes in each file. A `repair` needs as much free room as the damaged file has.
 
+**What the first review found.** A file that was put aside and then protected against writing stopped the next `repair`, because it was opened for writing. It is only read now, and a name that belongs to anything else is left alone. The second name of the damaged file came before the new file was written, so a `repair` that was killed could leave one file under two names for a while. It comes last now. And a copy that the user had made already is made safe before it counts.
+
 **Failed attempts:** 0.
 
 **Undo:** the command is the switch. Every earlier version goes on with the files, and a `compact` by one of them takes the new record out again.

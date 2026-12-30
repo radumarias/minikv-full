@@ -1,6 +1,7 @@
 //! A real folder on the disk.
 
 use crate::network::NODE;
+use crate::repairing::ASIDE;
 use crate::store::{Disk, DATA, NEW, NOTE};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -133,7 +134,9 @@ impl Folder {
 impl Disk for Folder {
     fn len(&self, name: &str) -> Result<Option<u64>> {
         self.open.borrow_mut().remove(name);
-        match OpenOptions::new().read(true).write(self.writes).open(self.at(name)) {
+        // Nobody writes into what was put aside, and the user may have protected it.
+        let writes = self.writes && !name.starts_with(ASIDE);
+        match OpenOptions::new().read(true).write(writes).open(self.at(name)) {
             Ok(file) => {
                 let len = file.metadata()?.len();
                 self.open.borrow_mut().insert(name.into(), file);

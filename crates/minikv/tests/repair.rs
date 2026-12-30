@@ -398,6 +398,8 @@ fn names_that_are_taken() {
     symlink("nowhere", aside(2)).unwrap();
     std::fs::write(aside(3), "mine").unwrap();
     std::fs::set_permissions(aside(3), PermissionsExt::from_mode(0o444)).unwrap();
+    std::fs::write(aside(4), "secret").unwrap();
+    std::fs::set_permissions(aside(4), PermissionsExt::from_mode(0)).unwrap();
     change(dir, "value-9-value");
     let damaged = std::fs::read(dir.join(DATA)).unwrap();
     // Whoever may read every file isn't stopped by `chmod`, so somebody else says it, if there is somebody else.
@@ -413,7 +415,7 @@ fn names_that_are_taken() {
         std::os::unix::process::CommandExt::uid(&mut other, 65534);
     }
     assert_eq!(answer_with_words(other.output().unwrap()), ("ok 8\n".into(), 0));
-    assert_eq!(std::fs::read(aside(4)).unwrap(), damaged);
+    assert_eq!(std::fs::read(aside(5)).unwrap(), damaged);
     assert_eq!(std::fs::read(aside(3)).unwrap(), b"mine");
 }
 

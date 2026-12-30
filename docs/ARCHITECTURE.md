@@ -59,7 +59,7 @@ The checksum of each record covers everything before it, so all records up to th
 
 If none of them works, nothing is touched, and the answer is exit code 3.
 
-Then the damaged file gets a second name (`Disk::link`), the good records are copied into `minikv.repair` behind two new pages, and that file takes the name `minikv.data` in one step. The damaged one is still there under its second name. A repair that was killed finds that name again, because the file under it has the same bytes. The records are copied as they are and not made small, so another damage later can be repaired write by write.
+Then the good records are copied into `minikv.repair` behind two new pages, the damaged file gets a second name (`Disk::link`), and the new file takes the name `minikv.data` in one step. The damaged one is still there under its second name. A repair that was killed finds that name again, because the file under it has the same bytes. The records are copied as they are and not made small, so another damage later can be repaired write by write.
 
 ## A load
 

@@ -14,6 +14,8 @@ use std::io::ErrorKind;
 
 /// The new file, as long as it has no other name. Nobody reads it.
 pub(crate) const REPAIR: &str = "minikv.repair";
+/// What was put aside has this name and a number.
+pub(crate) const ASIDE: &str = "minikv.damaged-";
 /// About as many bytes are copied or compared at once.
 const PIECE: usize = 1 << 20;
 
@@ -27,15 +29,8 @@ what a compact has left is damaged, or too much else";
         return Err(Error::Damaged(format!("{damage}. {why}")));
     };
     take_away(disk)?;
-    let (aside, is_new) = put_aside(disk)?;
-    if let Err(e) = write_new(disk, &moment) {
-        // There was no room, perhaps. The damaged file is still in its place, so its second name isn't needed.
-        let _ = take_away(disk);
-        if is_new {
-            let _ = disk.remove(&aside);
-        }
-        return Err(e);
-    }
+    write_new(disk, &moment)?;
+    let aside = put_aside(disk, &moment)?;
     disk.rename(REPAIR, DATA)?;
     disk.sync_folder()?;
     Ok(format!("{DATA} was damaged: {}. The damaged file is {aside} now", moment.lost))
@@ -48,58 +43,76 @@ fn take_away<D: Disk>(disk: &mut D) -> Result<(), Error> {
     Ok(())
 }
 
-/// Gives the damaged file a second name, and makes that safe. Returns the name, and whether it is new.
+/// Gives the damaged file a second name, makes that safe, and returns it. This comes right before the new file takes its place.
+/// So a repair that is killed hardly ever leaves one file under two names, which somebody could take for two files.
 // rule: S22 v1
-fn put_aside<D: Disk>(disk: &mut D) -> Result<(String, bool), Error> {
+fn put_aside<D: Disk>(disk: &mut D, moment: &Moment) -> Result<String, Error> {
     disk.sync(DATA)?;
-    let (aside, is_new) = name_for(disk)?;
-    if is_new {
-        match disk.link(DATA, &aside) {
-            Err(e) if e.kind() == ErrorKind::Unsupported => copy(disk, &aside)?,
-            other => other?,
-        }
+    let mut n = 1u64;
+    while !is_kept_as(disk, &format!("{ASIDE}{n}"), moment)? {
+        n += 1;
     }
     disk.sync_folder()?;
-    Ok((aside, is_new))
+    Ok(format!("{ASIDE}{n}"))
 }
 
-/// The first name that is free, or the one that the damaged file has already, because a repair was killed.
+/// Whether the damaged file is there under this name now. If the name is free it gets it.
 // rule: S22 v1
-fn name_for<D: Disk>(disk: &D) -> Result<(String, bool), Error> {
-    let mut n = 1u64;
-    loop {
-        let name = format!("minikv.damaged-{n}");
-        match disk.len(&name)? {
-            None => return Ok((name, true)),
-            Some(len) if is_same(disk, &name, len)? => return Ok((name, false)),
-            _ => n += 1,
-        }
+fn is_kept_as<D: Disk>(disk: &mut D, name: &str, moment: &Moment) -> Result<bool, Error> {
+    if let Some(is_same) = is_same(disk, name)? {
+        // Perhaps a repair was killed, or somebody made a copy, and that may not be safe yet.
+        return if is_same { Ok(disk.sync(name).map(|()| true)?) } else { Ok(false) };
+    }
+    match disk.link(DATA, name) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == ErrorKind::Unsupported => copy(disk, name, moment).map(|()| true),
+        // Something is there that is no file, such as a name that leads nowhere.
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(e.into()),
     }
 }
 
-/// Whether this file has the same bytes as the damaged one.
-fn is_same<D: Disk>(disk: &D, name: &str, len: u64) -> Result<bool, Error> {
-    if disk.len(DATA)? != Some(len) {
-        return Ok(false);
-    }
-    for at in (0..len).step_by(PIECE) {
-        if read(disk, DATA, at, PIECE)? != read(disk, name, at, PIECE)? {
-            return Ok(false);
+/// Whether the file with this name has the same bytes as the damaged one, or nothing if the name is free.
+fn is_same<D: Disk>(disk: &D, name: &str) -> Result<Option<bool>, Error> {
+    let compare = |len: u64| {
+        let mut is_same = disk.len(DATA)? == Some(len);
+        for at in (0..len).step_by(PIECE) {
+            is_same = is_same && read(disk, DATA, at, PIECE)? == read(disk, name, at, PIECE)?;
         }
+        Ok(is_same)
+    };
+    match disk.len(name).and_then(|len| len.map(compare).transpose()) {
+        // A file that we may not read, or a folder.
+        Err(e) if matches!(e.kind(), ErrorKind::PermissionDenied | ErrorKind::IsADirectory) => Ok(Some(false)),
+        other => Ok(other?),
     }
-    Ok(true)
 }
 
-/// For a disk on which a file has only one name. The copy gets its name when it is whole.
-fn copy<D: Disk>(disk: &mut D, aside: &str) -> Result<(), Error> {
+/// For a disk on which a file has only one name. The copy gets its name when it is whole, and then the new file is written
+/// again. Without room for both, the copy goes away.
+// rule: S22 v1
+fn copy<D: Disk>(disk: &mut D, aside: &str, moment: &Moment) -> Result<(), Error> {
+    take_away(disk)?;
     let len = disk.len(DATA)?.unwrap_or(0);
-    // So there is a file also if the damaged one is empty.
-    let copied = disk.write(REPAIR, 0, &[]).map_err(Error::Io).and_then(|()| copy_bytes(disk, 0, len));
-    let copied = copied.and_then(|()| Ok(disk.sync(REPAIR).and_then(|()| disk.rename(REPAIR, aside))?));
-    if copied.is_err() {
+    // The first one makes a file also if the damaged one is empty.
+    let whole = |disk: &mut D| {
+        disk.write(REPAIR, 0, &[])?;
+        copy_bytes(disk, 0, len)?;
+        Ok(disk.sync(REPAIR)?)
+    };
+    or_take_away(disk, whole)?;
+    disk.rename(REPAIR, aside)?;
+    write_new(disk, moment).inspect_err(|_| {
+        // The damaged file is still in its place.
+        let _ = disk.remove(aside);
+    })
+}
+
+/// If this fails, perhaps because there is no room, what it has written goes away.
+fn or_take_away<D: Disk>(disk: &mut D, write: impl FnOnce(&mut D) -> Result<(), Error>) -> Result<(), Error> {
+    write(disk).inspect_err(|_| {
         let _ = take_away(disk);
-    }
-    copied
+    })
 }
 
 /// Copies these bytes of the damaged file to the same place in the other one.
@@ -114,11 +127,13 @@ fn copy_bytes<D: Disk>(disk: &mut D, from: u64, to: u64) -> Result<(), Error> {
 /// The new file: the records stay as they are, so it can be repaired once more if one of them gets damaged later.
 // rule: S21 v1
 fn write_new<D: Disk>(disk: &mut D, moment: &Moment) -> Result<(), Error> {
-    disk.write(REPAIR, 0, &[moment.now.to_bytes(0), moment.now.to_bytes(1)].concat())?;
     let mark = moment.mark.as_deref().unwrap_or_default();
-    disk.write(REPAIR, START, mark)?;
-    copy_bytes(disk, START + mark.len() as u64, moment.now.end)?;
-    Ok(disk.sync(REPAIR)?)
+    or_take_away(disk, |disk| {
+        disk.write(REPAIR, 0, &[moment.now.to_bytes(0), moment.now.to_bytes(1)].concat())?;
+        disk.write(REPAIR, START, mark)?;
+        copy_bytes(disk, START + mark.len() as u64, moment.now.end)?;
+        Ok(disk.sync(REPAIR)?)
+    })
 }
 
 /// The state to which a store can go back.
