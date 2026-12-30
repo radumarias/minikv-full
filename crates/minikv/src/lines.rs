@@ -70,11 +70,17 @@ pub(crate) struct Lines<R> {
     /// What was read and not handed out yet. No line in it is whole.
     rest: Vec<u8>,
     ended: bool,
+    bytes: usize,
 }
 
 impl<R: Read> Lines<R> {
     pub(crate) fn new(input: R) -> Self {
-        Lines { input, rest: vec![], ended: false }
+        Lines { input, rest: vec![], ended: false, bytes: 0 }
+    }
+
+    /// How many bytes were read so far, line breaks and all.
+    pub(crate) fn bytes(&self) -> usize {
+        self.bytes
     }
 
     /// All whole lines that came with the next piece of input, at least one. Nothing at the end.
@@ -106,7 +112,9 @@ impl<R: Read> Lines<R> {
             }
         };
         self.rest.truncate(before + *read.as_ref().unwrap_or(&0));
-        self.ended = read? == 0;
+        let read = read?;
+        self.bytes += read;
+        self.ended = read == 0;
         Ok(())
     }
 }

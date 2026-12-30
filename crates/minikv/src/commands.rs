@@ -9,8 +9,12 @@ use std::io::{self, BufWriter, Read, Write as Output};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-const USAGE: &str = "type it like this: minikv <dir> put K V [ttl SECONDS] | del K | get K | scan | compact | load
-K has 1 to 1024 bytes, V has 0 to 1,000,000 bytes, SECONDS is a whole number from 1 to 1000000000, and `load` reads lines like `put K V`, `put K V ttl SECONDS`, `del K` and `compact`";
+const USAGE: &str = "type it like this: minikv <dir> put K V [ttl SECONDS] | del K | get K | scan | compact | load | batch
+K has 1 to 1024 bytes, V has 0 to 1,000,000 bytes, SECONDS is a whole number from 1 to 1000000000, and `load` reads lines like `put K V`, `put K V ttl SECONDS`, `del K` and `compact`. `batch` reads the same but `compact`, and carries out all of them or none";
+
+/// A batch with more lines or more bytes is refused, so that a mistake in a script can't fill the memory.
+const MOST_LINES: usize = 100_000;
+const MOST_BYTES: usize = 100_000_000;
 
 /// Why the program stops.
 #[derive(Debug)]
@@ -56,6 +60,7 @@ enum Command {
     Scan,
     Compact,
     Load,
+    Batch,
 }
 
 // rule: S7 v2, S13 v1
@@ -81,6 +86,7 @@ fn command(words: &[&[u8]]) -> Option<Command> {
         [b"scan"] => Command::Scan,
         [b"compact"] => Command::Compact,
         [b"load"] => Command::Load,
+        [b"batch"] => Command::Batch,
         _ => return None,
     })
 }
@@ -104,6 +110,10 @@ pub(crate) fn run(args: &[Vec<u8>], input: impl Read, out: impl Output) -> Resul
         Command::Load => load(&dir, input, &mut out),
         Command::Write(what) => write(&dir, &mut out, |store| store.write_timed(&[what])),
         Command::Compact => write(&dir, &mut out, Store::compact),
+        Command::Batch => {
+            let writes = read_batch(input)?;
+            write(&dir, &mut out, |store| store.write_batch(&writes))
+        }
     }?;
     out.flush().map_err(Stop::Answer)?;
     Ok(code)
@@ -177,6 +187,33 @@ fn load(dir: &Path, input: impl Read, out: &mut impl Output) -> Result<u8, Stop>
         }
     }
     Ok(0)
+}
+
+/// All lines of a batch, once stdin has ended. Nobody has to wait for that.
+// rule: S17 v1
+fn read_batch(input: impl Read) -> Result<Vec<Write>, Stop> {
+    let mut lines = Lines::new(input);
+    let mut writes = vec![];
+    let wrong = |number, what| Stop::Typed(format!("line {number} is wrong: {what}. Nothing was carried out"));
+    while let Some(texts) = lines.next().map_err(trouble)? {
+        for text in &texts {
+            let number = writes.len() + 1;
+            writes.push(line_of_batch(text, number).map_err(|what| wrong(number, what))?);
+        }
+        if lines.bytes() > MOST_BYTES {
+            return Err(wrong(writes.len(), "a batch has at most 100,000,000 bytes"));
+        }
+    }
+    Ok(writes)
+}
+
+// rule: S17 v1
+fn line_of_batch(text: &[u8], number: usize) -> Result<Write, &'static str> {
+    match parse(text)? {
+        _ if number > MOST_LINES => Err("a batch has at most 100,000 lines"),
+        Line::Write(write) => Ok(write),
+        Line::Compact => Err("`compact` can't be part of a batch"),
+    }
 }
 
 fn answer(out: &mut impl Output, numbers: &[u64]) -> io::Result<()> {

@@ -11,13 +11,14 @@ pub(crate) struct Index {
 }
 
 impl Index {
-    pub(crate) fn insert(&mut self, key: Vec<u8>, place: Place) {
+    /// Where the value of this key stands from now on, or nothing if the key is gone.
+    pub(crate) fn set(&mut self, key: &[u8], place: Option<Place>) {
+        let Some(place) = place else {
+            self.places.remove(key);
+            return;
+        };
         self.first_end = self.first_end.into_iter().chain(place.end).min();
-        self.places.insert(key, place);
-    }
-
-    pub(crate) fn remove(&mut self, key: &[u8]) {
-        self.places.remove(key);
+        self.places.insert(key.to_vec(), place);
     }
 
     pub(crate) fn get(&self, key: &[u8]) -> Option<Place> {

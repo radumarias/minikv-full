@@ -5,7 +5,7 @@
 //! `reading.rs` says what counts after a write that was cut short.
 
 use crate::index::Index;
-use crate::layout::{add_record, Entry, Page, Place, PAGE, START};
+use crate::layout::{add_record, Entry, Next, Page, Place, PAGE, START};
 use crate::reading::{damaged, read, read_pages, value_at, Found};
 use std::time::UNIX_EPOCH;
 use std::{fmt, io};
@@ -202,20 +202,26 @@ impl<D: Disk> Store<D> {
     // rule: S1 v2, S3 v1
     pub fn write(&mut self, changes: &[Change]) -> Result<u64, Error> {
         changes.iter().try_for_each(check)?;
-        self.or_never_again(|store| store.add(changes.iter().map(plain)))
+        self.or_never_again(|store| store.add(changes.iter().map(plain), Next::Loose))
     }
 
     /// The same as `write`, for writes that can have a time.
-    // rule: S1 v2, S3 v1, S14 v1
+    // rule: S1 v2, S3 v1
     pub fn write_timed(&mut self, writes: &[Write]) -> Result<u64, Error> {
-        writes.iter().try_for_each(check_write)?;
-        let now = self.disk.now();
-        self.or_never_again(|store| store.add(writes.iter().map(|write| timed(write, now))))
+        self.add_timed(writes, Next::Loose)
     }
 
     /// The same, but after a loss of power or an error all of the writes are there or none.
-    pub fn write_batch(&mut self, _writes: &[Write]) -> Result<u64, Error> {
-        Err(Error::Io(io::Error::other("this isn't built yet")))
+    // rule: S16 v1
+    pub fn write_batch(&mut self, writes: &[Write]) -> Result<u64, Error> {
+        self.add_timed(writes, Next::Tied)
+    }
+
+    // rule: S7 v2, S14 v1
+    fn add_timed(&mut self, writes: &[Write], next: Next) -> Result<u64, Error> {
+        writes.iter().try_for_each(check_write)?;
+        let now = self.disk.now();
+        self.or_never_again(|store| store.add(writes.iter().map(|write| timed(write, now)), next))
     }
 
     /// Writes a new file with only what counts and puts it in the place of the old one.
@@ -257,8 +263,9 @@ impl<D: Disk> Store<D> {
         result
     }
 
-    // rule: S1 v2, S2 v1
-    fn add<'a>(&mut self, entries: impl ExactSizeIterator<Item = Entry<'a>> + Clone) -> Result<u64, Error> {
+    /// `next` says how each of the entries belongs to the one after it.
+    // rule: S1 v2, S2 v1, S16 v1
+    fn add<'a>(&mut self, entries: impl ExactSizeIterator<Item = Entry<'a>> + Clone, next: Next) -> Result<u64, Error> {
         if entries.len() == 0 {
             return Ok(self.number());
         }
@@ -267,9 +274,10 @@ impl<D: Disk> Store<D> {
         let (mut now, mut bytes, mut places) = (old, vec![], vec![]);
         for (n, entry) in entries.clone().enumerate() {
             let (at, from) = (now.end, bytes.len());
-            let sum = add_record(&mut bytes, now.sum, entry, n + 1 == entries.len());
+            let next = if n + 1 == entries.len() { Next::None } else { next };
+            let sum = add_record(&mut bytes, now.sum, entry, next);
             let len = bytes.len() - from;
-            places.push(Place { at, len, before: now.sum, end: entry.end });
+            places.push(entry.value.map(|_| Place { at, len, before: now.sum, end: entry.end }));
             now = Page { number: now.number + 1, end: at + len as u64, sum };
         }
         let written = self.disk.write(DATA, old.end, &bytes).and_then(|()| self.disk.sync(DATA));
@@ -281,10 +289,7 @@ impl<D: Disk> Store<D> {
         self.turn_page(now)?;
         self.found.len = now.end;
         for (entry, place) in entries.zip(places) {
-            match entry.value {
-                Some(_) => self.found.index.insert(entry.key.to_vec(), place),
-                None => self.found.index.remove(entry.key),
-            }
+            self.found.index.set(entry.key, place);
         }
         self.found.now = now;
         self.look_at_the_clock();
@@ -394,9 +399,9 @@ impl<D: Disk> Store<D> {
         for (key, place) in self.found.index.iter() {
             let (at, from) = (now.end, bytes.len());
             let value = value_at(&self.disk, *place)?;
-            let sum = add_record(&mut bytes, now.sum, Entry { key, value: Some(&value), end: place.end }, false);
+            let sum = add_record(&mut bytes, now.sum, Entry { key, value: Some(&value), end: place.end }, Next::Loose);
             let len = bytes.len() - from;
-            index.insert(key.clone(), Place { at, len, before: now.sum, end: place.end });
+            index.set(key, Some(Place { at, len, before: now.sum, end: place.end }));
             now = Page { end: at + len as u64, sum, ..now };
             if bytes.len() >= PIECE {
                 self.disk.write(NEW, written, &bytes)?;

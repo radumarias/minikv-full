@@ -17,3 +17,6 @@ What a contract left open and an agent decided on its own, with the reason. A pe
 | `store.rs`, `write_timed` beside `write` | A second call with a type of its own, `Write`, and no third kind of `Change` | Everything that uses `Change` goes on as it is, the older hidden tests too |
 | `store.rs`, `Disk::now` | The clock belongs to the **Disk**, and a **Disk** that says nothing about it has the clock of the computer | Tests move it as they like, and disks written before there was a clock go on working |
 | `lines.rs`, `is_too_long` | A line whose SECONDS have millions of zeros in front is read to its end | The contract allows any number of zeros. Everything else that is too long is still told before its end has come |
+| `layout.rs`, `Next::Tied` | Only the records of a batch are tied together. Those of a `load` count one by one after a kill, as before | Otherwise a store that an earlier version left after a kill would show less here than it did there |
+| `commands.rs`, `read_batch` | Too many bytes are told only once the piece of stdin with the last byte that fits was read, and the message names the last line that was read | It takes no second count, and at most about 1 MB more than the limit is in memory |
+| `commands.rs`, `batch` without lines | It makes the folder, but no file | `load` does the same, and the contract leaves it open |
