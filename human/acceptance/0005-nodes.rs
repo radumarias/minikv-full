@@ -496,7 +496,7 @@ fn n3_retry_comes_within_5_seconds() {
     assert_eq!((group.ask("get a"), group.ask("get b")), (seen, b));
 }
 
-// rule: N4 v1
+// rule: N4 v2
 #[test]
 fn n4_one_answer_for_each_line() {
     let group = Group::running(3);
@@ -531,7 +531,7 @@ fn surely(group: &Group, client: &mut Client, line: &[u8]) -> Vec<u8> {
     }
 }
 
-// rule: N4 v1
+// rule: N4 v2
 #[test]
 fn n4_all_bytes_and_all_limits() {
     let group = Group::running(1);
@@ -572,7 +572,7 @@ fn n4_all_bytes_and_all_limits() {
     assert_eq!(ask(b"get ttl"), b"none");
 }
 
-// rule: N4 v1
+// rule: N4 v2
 #[test]
 fn n4_the_last_line_and_pieces_of_lines() {
     let group = Group::running(1);

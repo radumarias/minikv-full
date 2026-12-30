@@ -18,6 +18,8 @@ The tests exist, but the agent that writes the code may not see them. For each c
 | [4. The files stay small by themselves](../changes/0004-tidy.md) | `human/acceptance/0004-tidy.rs` | `470704a88faf2932281e281db4a0f353f584e76f5f3cf099ef38e919063d5c54` |
 | [5. The same store on several computers](../changes/0005-nodes.md) | `human/acceptance/0005-nodes.rs` | `4a0f7009044be4060d839a7e1869b97694d8de52cd6584138c5d497dbd0db3ca` |
 | The same, corrected after the first build: N5 at version 2 in the comments, and two more tests, see below | the same | `6edf78053853a24780adf82af358ca0c220daaf0b7d743ed1bf977aa841e14e8` |
+| The same with [6. Only if nobody was faster](../changes/0006-swap.md): only comments differ, which name N4 at version 2. It is in place of the one above already | the same | `76b54d7c37c79df71c02e2b4d53af499292f44c108fb74295cc65d4a00b6aa6c` |
+| [6. Only if nobody was faster](../changes/0006-swap.md) | `human/acceptance/0006-swap.rs` | `a72bd85865b801540b0130edb8857beeb2884cbf283edf922d040487deab7e29` |
 
 The correction: a helper of the tests stopped with an error of its own where the contract says that there is simply nothing to read. That made the tests of S11 red although the program was right. Four lines of the helper changed. No test was added, taken away or asks for anything else. The person can compare the two files, which the session that wrote them keeps.
 
