@@ -668,7 +668,7 @@ fn stories(count: u64, first: u64, troubles: &[Trouble]) {
 // ================================================================ S1
 
 /// Criterion 1, first half.
-// rule: S1 v1
+// rule: S1 v2
 #[test]
 fn s1_a_killed_load_keeps_every_ok() {
     for round in 0..6u64 {
@@ -727,7 +727,7 @@ fn s1_a_killed_load_keeps_every_ok() {
 }
 
 /// The program is killed at any place, somebody looks, then the power goes: what was shown stays.
-// rule: S1 v1
+// rule: S1 v2
 #[test]
 fn s1_what_was_shown_or_answered_survives_the_power() {
     for seed in 0..1500u64 {
@@ -753,7 +753,7 @@ fn s1_what_was_shown_or_answered_survives_the_power() {
 }
 
 /// Each single write, with the power gone right after its answer.
-// rule: S1 v1
+// rule: S1 v2
 #[test]
 fn s1_the_power_goes_right_after_an_ok() {
     for seed in 5000..5400u64 {
@@ -932,7 +932,7 @@ fn s3_what_counts_and_what_does_not() {
 }
 
 /// All kinds of bytes, by commands. Compared with a plain map after every step.
-// rule: S4 v1
+// rule: S4 v2
 #[test]
 fn s4_every_byte_comes_back() {
     let room = Room::new();
@@ -983,7 +983,7 @@ fn s4_every_byte_comes_back() {
 }
 
 /// By the calls, where keys and values can also hold a zero byte, and the longest ones fit.
-// rule: S4 v1
+// rule: S4 v2
 #[test]
 fn s4_calls_against_a_plain_map() {
     let sim = Sim::new(3);
@@ -1027,7 +1027,7 @@ fn s4_calls_against_a_plain_map() {
 // ================================================================ S5
 
 /// Criterion 3, first part.
-// rule: S5 v1
+// rule: S5 v2
 #[test]
 fn s5_stops_at_the_first_wrong_line() {
     let room = Room::new();
@@ -1039,7 +1039,7 @@ fn s5_stops_at_the_first_wrong_line() {
 }
 
 /// Criterion 3, second part: the answer comes while stdin stays open.
-// rule: S5 v1
+// rule: S5 v2
 #[test]
 fn s5_answers_before_it_waits() {
     let room = Room::new();
@@ -1065,7 +1065,7 @@ fn s5_answers_before_it_waits() {
 }
 
 /// Criterion 3, third and fourth part.
-// rule: S5 v1
+// rule: S5 v2
 #[test]
 fn s5_an_empty_line_and_no_last_line_break() {
     let room = Room::new();
@@ -1079,7 +1079,7 @@ fn s5_an_empty_line_and_no_last_line_break() {
     load(&two, b"put b 2\ncompact").is(0, "ok 3\nok 3\n");
 }
 
-// rule: S5 v1
+// rule: S5 v2
 #[test]
 fn s5_every_kind_of_wrong_line() {
     let room = Room::new();
@@ -1118,7 +1118,7 @@ fn s5_every_kind_of_wrong_line() {
     }
 }
 
-// rule: S5 v1
+// rule: S5 v2
 #[test]
 fn s5_lines_that_are_right() {
     let room = Room::new();
@@ -1230,7 +1230,7 @@ fn s6_small_in_every_shape() {
 // ================================================================ S7, S8
 
 /// Criterion 5: what is typed wrong, without a store and with one.
-// rule: S7 v1
+// rule: S7 v2
 #[test]
 fn s7_typed_wrong_changes_nothing() {
     let room = Room::new();
@@ -1277,7 +1277,7 @@ fn s7_typed_wrong_changes_nothing() {
 }
 
 /// An empty name for the folder, and no words at all.
-// rule: S7 v1
+// rule: S7 v2
 #[test]
 fn s7_no_name_for_the_folder() {
     let room = Room::new();
@@ -1294,7 +1294,7 @@ fn s7_no_name_for_the_folder() {
 }
 
 /// The limits of the calls: a wrong change anywhere among others, and none of them is carried out.
-// rule: S7 v1
+// rule: S7 v2
 #[test]
 fn s7_the_calls_refuse_what_is_too_long() {
     let sim = Sim::new(1);

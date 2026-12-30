@@ -14,5 +14,13 @@
   "where": "the answer to the second proposal for issue 1",
   "at": "2026-12-29T23:05Z",
   "about": "The contract of the store, S1 to S13: the guesses, the clashes, the criteria and the yes."
+ },
+ {
+  "id": "ends-yes",
+  "who": "simulated",
+  "tool": "written answers",
+  "where": "the answer to the second proposal for issue 2",
+  "at": "2026-12-30T00:37Z",
+  "about": "Keys that end by themselves, S14 and S15, and version 2 of S1, S4, S5 and S7: the guesses, the clashes, the criteria and the yes."
  }
 ]

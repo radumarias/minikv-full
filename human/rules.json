@@ -3,6 +3,10 @@
   "v1": {
    "hash": "f5522273ef43939d",
    "source": "store-yes"
+  },
+  "v2": {
+   "hash": "b172289d4704a04a",
+   "source": "ends-yes"
   }
  },
  "S2": {
@@ -21,12 +25,20 @@
   "v1": {
    "hash": "c85b96371cb4dac3",
    "source": "store-yes"
+  },
+  "v2": {
+   "hash": "403ab1fe829982c5",
+   "source": "ends-yes"
   }
  },
  "S5": {
   "v1": {
    "hash": "2eac04b5cadcf46b",
    "source": "store-yes"
+  },
+  "v2": {
+   "hash": "30d3aecce1e8a907",
+   "source": "ends-yes"
   }
  },
  "S6": {
@@ -39,6 +51,10 @@
   "v1": {
    "hash": "9218d108de0e7ea1",
    "source": "store-yes"
+  },
+  "v2": {
+   "hash": "da79e3e94861fb1e",
+   "source": "ends-yes"
   }
  },
  "S8": {
@@ -77,6 +93,18 @@
    "source": "store-yes"
   }
  },
+ "S14": {
+  "v1": {
+   "hash": "9ab0de1f947de085",
+   "source": "ends-yes"
+  }
+ },
+ "S15": {
+  "v1": {
+   "hash": "8925f91cd83f316c",
+   "source": "ends-yes"
+  }
+ },
  "CONTRACTS.md": {
   "v1": {
    "hash": "037c26f103e0a78d",
@@ -85,12 +113,20 @@
   "v2": {
    "hash": "ee1dc15a0860d6e0",
    "source": "store-yes"
+  },
+  "v3": {
+   "hash": "81e65b028f7b7e1b",
+   "source": "ends-yes"
   }
  },
  "store.md": {
   "v1": {
    "hash": "51793d6eb742d844",
    "source": "store-yes"
+  },
+  "v2": {
+   "hash": "01bbd30ca171b362",
+   "source": "ends-yes"
   }
  }
 }
