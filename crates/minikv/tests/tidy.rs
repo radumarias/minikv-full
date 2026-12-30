@@ -6,7 +6,6 @@ use program::*;
 use reference::Reference;
 use std::io::{BufRead, BufReader, Write as _};
 use std::path::Path;
-use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tempfile::tempdir;
@@ -85,14 +84,18 @@ fn what_is_deleted_or_has_ended_takes_no_room() {
     let full = || {
         let disk = SimDisk::default();
         let mut store = open(&disk);
-        keys.iter().for_each(|k| drop(store.write_timed(&[put(k, b'x', 100_000)]).unwrap()));
+        for k in &keys {
+            store.write_timed(&[put(k, b'x', 100_000)]).unwrap();
+        }
         assert!(disk.size() < 10_100_000, "a store that only grows is never tidied");
         assert_eq!(disk.take_most(), disk.size());
         disk
     };
     let one_by_one = full();
     let mut store = open(&one_by_one);
-    keys.iter().for_each(|k| drop(store.write_timed(&[del(k)]).unwrap()));
+    for k in &keys {
+        store.write_timed(&[del(k)]).unwrap();
+    }
     assert_eq!(store.number(), 200);
     let at_once = full();
     assert_eq!(open(&at_once).write_batch(&keys.iter().map(|k| del(k)).collect::<Vec<_>>()).unwrap(), 200);
@@ -138,11 +141,12 @@ fn every_kind_of_trouble_while_it_tidies() {
     let whole = before_a_tidy();
     let first = whole.calls() + 1;
     assert_eq!(step(&whole).unwrap(), 10);
+    let last = whole.calls();
     assert!(whole.size() < 700_000, "it tidied");
     let (before, after) = (shown(&before_a_tidy()), shown(&whole));
     assert_eq!(after.1, [has("big", 500_000, b'z'), has("new", 100_000, b'n')]);
     let mut done_without = 0;
-    for call in first..=whole.calls() {
+    for call in first..=last {
         for (fault, seed) in [Fault::Killed, Fault::Once, Fault::Broken].into_iter().flat_map(|f| [(f, 0), (f, 1), (f, 2)]) {
             let disk = before_a_tidy();
             disk.fail_at(call, fault);
@@ -285,7 +289,7 @@ fn all_day_long() {
     let mut reference = Reference::default();
     let most = most_during(dir, || {
         let long = |n: usize| format!("put long {n}{}\n", "x".repeat(999_990));
-        let many = |n: usize| (0..8000).map(|k| format!("put k{k} {n:0100}\n")).collect::<String>();
+        let many = |n: usize| (0..2000).map(|k| format!("put k{k} {n:0400}\n")).collect::<String>();
         for text in [(0..30).map(long).collect::<String>() + "del long\n", (0..30).map(many).collect(), (0..30).map(many).rev().collect()] {
             assert!(load(dir, text.as_bytes()) == reference.load(text.as_bytes()));
             assert!(raw(dir, &[b"scan"]) == reference.scan());
@@ -405,18 +409,19 @@ fn a_hundred_thousand_keys_that_are_tidied() {
     let halves: String = (1..5).map(|round| text(round, 50_000)).collect();
     assert_eq!(load(dir.path(), halves.as_bytes()).1, 0);
     assert!(start.elapsed() < Duration::from_secs(150), "{:?}", start.elapsed());
+    // Fills the file until it is nearly too big, and then single ones make it so.
+    say(dir.path(), "compact");
+    let most = 2 * size(dir.path()) + 2_000_000;
+    while size(dir.path()) < most - 1_500_000 {
+        load(dir.path(), format!("put big0 {:01000}\n", 0).repeat(500).as_bytes());
+    }
     let mut tidied = 0;
-    for n in 0..40 {
+    for n in 0..20 {
         let (before, start) = (size(dir.path()), Instant::now());
-        let mut put = command(dir.path(), &[b"put", format!("big{}", n % 2).as_bytes(), &vec![b'b'; 100_000]]);
-        assert_eq!(put.stdin(Stdio::null()).output().unwrap().status.code(), Some(0));
+        assert_eq!(say(dir.path(), &format!("put big{} {}", n % 2, "b".repeat(100_000))).1, 0);
         assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
         tidied += u64::from(size(dir.path()) < before);
-        if n % 10 == 0 {
-            let out = Command::new("sh").args(["-c", r#"yes 'put big0 1' | head -n 100000 | "$0" "$1" load | tail -n 1"#, EXE]).arg(dir.path()).output().unwrap();
-            assert!(out.stdout.starts_with(b"ok "));
-        }
     }
-    println!("a single put tidied {tidied} times");
+    assert_eq!(tidied, 1);
     assert_eq!(say(dir.path(), "scan").0.lines().count(), 100_002);
 }

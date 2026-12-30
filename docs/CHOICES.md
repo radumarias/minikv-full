@@ -4,7 +4,7 @@ What a contract left open and an agent decided on its own, with the reason. A pe
 
 | Where | Choice | Reason |
 |---|---|---|
-| `store.rs`, `write_copy` | When a cut-off write left whole records behind, the next write copies the file and so needs room for a second one | They may have been shown by `get`, so they must not be written again in their place. It is rare: the program has to be stopped between two waits for the disk |
+| `store.rs`, `settle_data` | When a cut-off write left whole records behind, the next write makes a new file and so needs room for a second one | They may have been shown by `get`, so they must not be written again in their place. It is rare: the program has to be stopped between two waits for the disk. If there is no room then, the write ends with 3 |
 | `layout.rs`, the last record of a write is marked | With a damaged page, the records behind the end count only if the last one has the mark. That is a little stricter than the contract asks | Without it, a damaged page together with a file that was cut between two records would lose a write that had its `ok` without a word |
 | `layout.rs`, a page knows which of the two it is | A page that was copied over the other one counts as damaged | Otherwise an old page in the place of the newest would take back a write without a word |
 | `checksum.rs` | CRC-64/XZ, going on from record to record | It finds what a disk does to bytes. It is no protection against somebody who changes a file on purpose, and the contract doesn't ask for that |
@@ -20,3 +20,6 @@ What a contract left open and an agent decided on its own, with the reason. A pe
 | `layout.rs`, `Next::Tied` | Only the records of a batch are tied together. Those of a `load` count one by one after a kill, as before | Otherwise a store that an earlier version left after a kill would show less here than it did there |
 | `commands.rs`, `read_batch` | Too many bytes are told only once the piece of stdin with the last byte that fits was read, and the message names the last line that was read | It takes no second count, and at most 1 MB more than the limit is read, also within one line |
 | `commands.rs`, `batch` without lines | It makes the folder, but no file | `load` does the same, and the contract leaves it open |
+| `store.rs`, `tidy_with` | A write that would make the file too big goes into the new file itself, and isn't added to the old one before | The file never gets longer than allowed, not even while many programs are killed, and damage is found before anything was changed |
+| `store.rs`, `tidy_with` | If the name of the new file can't be made safe, it tries once more, and then the command ends with 3 | The new file is in its place already, so the write can't be added to the old one any more, and an `ok` would not be true |
+| `store.rs`, `SLACK` | 2,000,000 bytes, and no setting | The contract names it, and the user wants no settings |

@@ -86,6 +86,14 @@ pub(crate) struct Entry<'a> {
     pub end: Option<u64>,
 }
 
+impl Entry<'_> {
+    /// The bytes of its record.
+    pub(crate) fn len(&self) -> u64 {
+        let end = if self.end.is_some() { 8 } else { 0 };
+        (HEAD + end + self.key.len() + self.value.map_or(0, <[u8]>::len)) as u64
+    }
+}
+
 /// The first bytes of a record.
 #[derive(Clone, Copy)]
 pub(crate) struct Head {

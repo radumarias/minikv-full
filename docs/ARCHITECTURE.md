@@ -21,11 +21,19 @@ flowchart TD
 ## A write
 
 1. The program makes the folder if it is missing, and syncs the names of all folders above it. It waits for the lock on the folder, which readers and writers get one after the other, reads and checks `minikv.data`, and syncs it.
-2. **It settles what others left.** The newest page is written once more, because a sync that went well proves nothing about bytes from before one that failed. What a cut-off write left behind the end is cut off. If whole records stand there, they count, and the whole file is copied to a new one. They can't be written again in their place, because `get` may have shown them, and a loss of power could spoil them just then.
+2. **It settles what others left.** The newest page is written once more, because a sync that went well proves nothing about bytes from before one that failed. What a cut-off write left behind the end is cut off. If whole records stand there, they count, and what is there goes into a new file. A `minikv.new` that somebody left is removed. They can't be written again in their place, because `get` may have shown them, and a loss of power could spoil them just then.
 3. The records are added at the end, and synced.
 4. The older of the two pages is written anew with the new number, end and checksum, and synced. Then comes `ok`.
 
 So at any moment either both pages are whole, or one is being written, and then all records that it was going to name are safe behind the end that the other one names. `reading.rs` accepts exactly these two states and calls everything else damage.
+
+## When the file gets too big
+
+Before the records are added, `Store::tidy_with` works out how long the file would get, and how long it would be after a `compact`. If the first is more than twice the second and 2,000,000 bytes, nothing is added. Instead a new file gets everything that is there after the write, and takes the place of the old one in one step. So the old file is untouched until the write is safe in the new one, a batch is whole or not there, and a program that is killed meanwhile doesn't leave a longer file than before. The number goes on as if the records had been added.
+
+If the new file can't be made and the old one is still in its place, the records are added to the old one after all, and this store tries again only after 2,000,000 more bytes. Damage is no reason to go on: it is told. `compact` uses the same `Store::replace`, without anything to write.
+
+To know the length after a `compact` without a look at every key, `Index` keeps the sum of the lengths of all records that count.
 
 ## A load
 
@@ -50,4 +58,5 @@ A record without an end looks as it did before there were ends. So the files cha
 | `damage.rs`, `fuzz/fuzz_targets/damage.rs` | every byte changed, every length, and several blows at once |
 | `ends.rs`, `crates/minikv/tests/old` | keys that end, with a clock that the test moves and with the real one, and stores that the first version wrote, one of them killed |
 | `batch.rs` | a batch that is killed, fails or loses its power at every call, wrong lines, and others who look at the same time |
+| `tidy.rs` | the size of the files at every moment, trouble at every call of a write that tidies, no room, damage, and big stores of versions that didn't tidy |
 | `commands.rs`, `trouble.rs`, `speed.rs` | the real program: what it prints, `kill -9`, ten at once, a full disk, a hundred thousand keys |
