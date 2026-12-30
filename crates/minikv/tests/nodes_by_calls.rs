@@ -40,14 +40,29 @@ impl Alone {
 fn line() -> impl Strategy<Value = Vec<u8>> {
     let word = prop_oneof![Just("a".to_string()), Just("b".into()), Just("".into()), Just("ttl 5".into()), "[a-c ]{0,4}"];
     let what = prop_oneof![4 => Just("put"), 2 => Just("get"), 2 => Just("del"), 1 => Just("compact"), 1 => Just("")];
+    let few = prop::sample::select(vec!["a", "b", ""]);
     prop_oneof![
+        // So few values that many a swap works.
+        6 => (few.clone(), few, word.clone()).prop_map(|(k, old, new)| format!("swap {k} {old} {new}").into_bytes()),
+        1 => (word.clone(), word.clone()).prop_map(|(k, rest)| format!("swap {k} {rest}").into_bytes()),
         8 => (what, word.clone(), word).prop_map(|(w, k, v)| if w == "put" { format!("{w} {k} {v}") } else { format!("{w} {k}") }.into_bytes()),
         1 => proptest::collection::vec(any::<u8>().prop_filter("a line has no line break", |b| *b != b'\n'), 0..12),
     ]
 }
 
+/// The same for a `swap`, where nothing is a time.
+fn right_answer_to_swap(reference: &mut Reference, rest: &[u8]) -> Option<Vec<u8>> {
+    let words: Vec<&[u8]> = rest.splitn(3, |b| *b == b' ').collect();
+    let &[key, old, new] = &words[..] else { return None };
+    let does = || reference.swap(key, old, new).map_or(b"no".to_vec(), |_| b"ok ".to_vec());
+    (!key.is_empty()).then(does)
+}
+
 /// What the slow and simple version says to a line: for a `get` like a `del`, and nothing with a time.
 fn right_answer(reference: &mut Reference, line: &[u8]) -> Option<Vec<u8>> {
+    if let Some(rest) = line.strip_prefix(b"swap ") {
+        return right_answer_to_swap(reference, rest);
+    }
     let key = line.strip_prefix(b"get ");
     let as_load = [key.map_or(line.to_vec(), |k| [b"del ", k].concat()), b"\n".to_vec()].concat();
     let mut after = reference.clone();
@@ -67,7 +82,7 @@ fn right_answer(reference: &mut Reference, line: &[u8]) -> Option<Vec<u8>> {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(200))]
 
-    // rule: N4 v1, N3 v1
+    // rule: N4 v2, N3 v1, N13 v1
     #[test]
     fn a_node_alone_answers_like_the_reference(lines in proptest::collection::vec(line(), 1..30)) {
         let disk = SimDisk::default();
@@ -150,6 +165,99 @@ fn an_old_leader_tells_nothing_old() {
         }
     }
     assert!(last.unwrap() < start + 3000, "the others work soon");
+}
+
+/// The same with swaps. Neither `ok` nor `no` may come from one that only believes that it leads.
+// rule: N13 v1, N2 v1, N3 v1
+#[test]
+fn an_old_leader_swaps_nothing() {
+    let (mut nodes, mut now, old) = three();
+    let (start, mut numbers, mut late) = (now, 100, 0);
+    while now < start + 5000 {
+        now += 5;
+        numbers += 2;
+        nodes[old].line(numbers, b"swap a other mine");
+        nodes[old].line(numbers + 1, b"swap a old mine");
+        for n in 0..3 {
+            if n != old {
+                nodes[n].line(numbers, format!("swap a old new{n}").as_bytes());
+            }
+            for out in nodes[n].work(now).unwrap() {
+                match out {
+                    Out::Send(to, bytes) if n != old && to != old => nodes[to].message(n, &bytes),
+                    Out::Answer(number, text) if n == old => assert!(text == b"retry", "{number}: {:?} without the others", String::from_utf8(text)),
+                    Out::Answer(_, text) => late += u64::from(text == b"no"),
+                    _ => {}
+                }
+            }
+        }
+    }
+    assert!(late > 0, "the others work soon");
+    let others: Vec<usize> = (0..3).filter(|n| *n != old).collect();
+    let values = ask_these(&mut nodes, &mut now, &others, b"get a");
+    assert!(values == format!("value new{}", others[0]).as_bytes() || values == format!("value new{}", others[1]).as_bytes());
+}
+
+/// Asks these nodes again and again while only they talk with each other. The first answer that isn't `retry`.
+fn ask_these(nodes: &mut [Node<SimDisk>], now: &mut u64, who: &[usize], line: &[u8]) -> Vec<u8> {
+    for number in 1_000_000..1_002_000 {
+        *now += 5;
+        who.iter().for_each(|n| nodes[*n].line(number, line));
+        for n in who {
+            for out in nodes[*n].work(*now).unwrap() {
+                match out {
+                    Out::Send(to, bytes) if who.contains(&to) => nodes[to].message(*n, &bytes),
+                    Out::Answer(number, text) if number >= 1_000_000 && text != b"retry" => return text,
+                    _ => {}
+                }
+            }
+        }
+    }
+    panic!("nobody answers");
+}
+
+/// A swap got to the others, and then the one that led is gone. Nobody knows yet that it counts, but the next one that leads must not
+/// let another swap win from the same value.
+// rule: N13 v1, N1 v1, N2 v1
+#[test]
+fn a_swap_that_nobody_knows_to_count() {
+    for heard_by in [1, 2] {
+        let (mut nodes, mut now, old) = three();
+        let others: Vec<usize> = (0..3).filter(|n| *n != old).collect();
+        now += 5;
+        nodes[old].line(7, b"swap a old first");
+        for out in nodes[old].work(now).unwrap() {
+            match out {
+                Out::Send(to, bytes) if others[..heard_by].contains(&to) => nodes[to].message(old, &bytes),
+                Out::Answer(_, text) => panic!("{text:?} before anybody else has it"),
+                _ => {}
+            }
+        }
+        for n in &others {
+            nodes[*n].work(now).unwrap();
+        }
+        // The one that has it is the only one that can lead now, and it is asked from its first moment on.
+        assert_eq!(ask_these(&mut nodes, &mut now, &others, b"swap a old second"), b"no");
+        assert_eq!(ask_these(&mut nodes, &mut now, &others, b"get a"), b"value first");
+    }
+}
+
+/// Lines that come at the same moment are carried out one after the other, though nothing of them is safe yet.
+// rule: N13 v1, N4 v2
+#[test]
+fn swaps_that_come_together() {
+    let disk = SimDisk::default();
+    let mut node = Alone::new(&disk);
+    let lines: [&[u8]; 9] = [
+        b"put a 1", b"swap a 1 2", b"swap a 1 3", b"swap a 2 4", b"get a", b"del a", b"swap a 4 5", b"put a 4", b"swap a 4 5",
+    ];
+    let said: Vec<String> = node.ask(&lines).into_iter().map(|a| String::from_utf8(a).unwrap()).collect();
+    let short: Vec<&str> = said.iter().map(|a| if a.starts_with("ok ") { "ok" } else { a }).collect();
+    assert_eq!(short, ["ok", "ok", "no", "ok", "value 4", "ok", "no", "ok", "ok"]);
+    assert_eq!(node.ask(&[b"swap a 5 6", b"swap a 5 7", b"get a"])[1..], [b"no".to_vec(), b"value 6".to_vec()]);
+    // Another life finds it on the disk.
+    drop(node);
+    assert_eq!(Alone::new(&disk).ask(&[b"swap a 5 7", b"get a"]), [b"no".to_vec(), b"value 6".to_vec()]);
 }
 
 /// Some nodes of a group, each with its folder. Who ends isn't there any more.
@@ -418,10 +526,12 @@ fn tell<T: Send>(seeds: std::ops::Range<u64>, story: fn(u64) -> Result<T, String
     })
 }
 
-// rule: N1 v1, N2 v1, N3 v1, N5 v2, N6 v1, N7 v1, N11 v1
+// rule: N1 v1, N2 v1, N3 v1, N5 v2, N6 v1, N7 v1, N11 v1, N13 v1
 #[test]
 fn stories_of_groups() {
-    tell(0..160, group_story);
+    let told = tell(0..160, group_story);
+    let (won, late): (u64, u64) = told.iter().fold((0, 0), |(won, late), t| (won + t.won, late + t.late));
+    assert!(won > 1000 && late > 1000, "{won} swaps worked, and {late} heard no");
 }
 
 // rule: N5 v2, N7 v1, N12 v1

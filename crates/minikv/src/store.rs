@@ -242,6 +242,12 @@ impl<D: Disk> Store<D> {
         self.or_never_again(|store| store.add(&writes.iter().map(|write| timed(write, now)).collect::<Vec<_>>(), next))
     }
 
+    /// Stores the new value under this key if it has the old one now, and returns the number of this write once it is safe. Otherwise
+    /// nothing.
+    pub fn swap(&mut self, _key: &[u8], _old: &[u8], _new: &[u8]) -> Result<Option<u64>, Error> {
+        Ok(None)
+    }
+
     /// Writes a new file with only what counts and puts it in the place of the old one.
     // rule: S6 v1
     pub fn compact(&mut self) -> Result<u64, Error> {

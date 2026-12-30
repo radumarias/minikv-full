@@ -21,41 +21,88 @@ pub struct Asked {
 pub enum What {
     Wrote(Option<String>),
     Saw(Option<String>),
+    /// The second value took the place of the first.
+    Swapped(String, String),
+    /// Somebody wanted to swap this value, and it wasn't there.
+    WasNot(String),
 }
 
-/// Looks for an order of everything that was asked about one key, which isn't there at first.
+impl What {
+    /// Whether this can be so while the key has this value, and which one it has afterwards.
+    fn after(&self, value: &Option<String>) -> Option<Option<String>> {
+        match self {
+            What::Wrote(new) => Some(new.clone()),
+            What::Saw(v) => (v == value).then(|| value.clone()),
+            What::Swapped(old, new) => (value.as_ref() == Some(old)).then(|| Some(new.clone())),
+            What::WasNot(old) => (value.as_ref() != Some(old)).then(|| value.clone()),
+        }
+    }
+
+    fn changes_nothing(&self) -> bool {
+        matches!(self, What::Saw(_) | What::WasNot(_))
+    }
+}
+
+/// So many orders are tried before somebody has to look why there are so many.
+const MOST: usize = 300_000;
+
+/// Whether there is an order of everything that was asked about one key, which isn't there at first.
 pub fn fits_one_order(all: &[Asked]) -> bool {
-    let seen: HashSet<&Option<String>> = all.iter().filter_map(|a| if let What::Saw(v) = &a.what { Some(v) } else { None }).collect();
+    look_for_an_order(all).expect("too many orders to try")
+}
+
+/// The same, or nothing if there are too many to try.
+pub fn look_for_an_order(all: &[Asked]) -> Option<bool> {
+    // The values that somebody saw, or that a swap needs.
+    let matter = |a: &Asked| match &a.what {
+        What::Saw(value) => Some(value.clone()),
+        What::Swapped(old, _) => Some(Some(old.clone())),
+        _ => None,
+    };
+    let matters: HashSet<Option<String>> = all.iter().filter_map(matter).collect();
+    // Any other value can be the reason why a swap didn't work.
+    let any_matters = all.iter().any(|a| matches!(a.what, What::WasNot(_)));
+    let makes = |a: &Asked| match &a.what {
+        What::Wrote(value) => Some(value.clone()),
+        What::Swapped(_, new) => Some(Some(new.clone())),
+        _ => None,
+    };
     // Where nobody saw what may have been written, it makes no difference.
-    let useless = |a: &Asked| a.maybe && !matches!(&a.what, What::Wrote(v) if seen.contains(v));
+    let useless = |a: &Asked| a.maybe && !makes(a).is_some_and(|value| any_matters || matters.contains(&value));
     let done: Vec<bool> = all.iter().map(useless).collect();
     let mut tried = HashSet::new();
     let mut open = vec![(done, None::<String>)];
     while let Some((mut done, value)) = open.pop() {
         look_around(all, &mut done, &value);
         if done.iter().all(|d| *d) {
-            return true;
+            return Some(true);
+        }
+        if tried.len() > MOST {
+            return None;
         }
         if !tried.insert((done.clone(), value.clone())) {
             continue;
         }
-        for next in ready(all, &done) {
+        // The last one is tried first, and that is what happened for sure.
+        let (maybe, sure): (Vec<usize>, Vec<usize>) = ready(all, &done).into_iter().partition(|n| all[*n].maybe);
+        for next in maybe.into_iter().chain(sure) {
             let mut then = done.clone();
             then[next] = true;
-            if let What::Wrote(new) = &all[next].what {
-                if all[next].maybe {
-                    open.push((then.clone(), value.clone()));
-                }
-                open.push((then, new.clone()));
+            if all[next].maybe {
+                open.push((then.clone(), value.clone()));
+            }
+            if let Some(new) = all[next].what.after(&value) {
+                open.push((then, new));
             }
         }
     }
-    false
+    Some(false)
 }
 
-/// Everybody who looks and sees this value can do that now.
+/// Everybody who looks and sees this value can do that now, and everybody who misses another one.
 fn look_around(all: &[Asked], done: &mut [bool], value: &Option<String>) {
-    while let Some(next) = ready(all, done).into_iter().find(|n| matches!(&all[*n].what, What::Saw(v) if v == value)) {
+    let fits = |n: &usize| all[*n].what.changes_nothing() && all[*n].what.after(value).is_some();
+    while let Some(next) = ready(all, done).into_iter().find(fits) {
         done[next] = true;
     }
 }
@@ -94,6 +141,29 @@ mod tests {
         assert!(fits_one_order(&lines));
         lines[0].after = Some(1);
         assert!(!fits_one_order(&lines), "two lines in the wrong order");
+    }
+
+    #[test]
+    fn swaps_that_worked_and_others() {
+        let swap = |start, end, old: &str, new: &str| asked(start, end, What::Swapped(old.into(), new.into()));
+        let was_not = |start, end, old: &str| asked(start, end, What::WasNot(old.into()));
+        let free = asked(0, 1, wrote("free"));
+        let fits = |more: &[Asked]| fits_one_order(&[&[free.clone()], more].concat());
+        assert!(fits(&[swap(2, 9, "free", "a"), was_not(2, 9, "free"), asked(10, 11, saw("a"))]));
+        assert!(!fits(&[swap(2, 9, "free", "a"), swap(2, 9, "free", "b")]), "two won");
+        assert!(!fits(&[swap(2, 3, "free", "a"), asked(4, 5, saw("free"))]), "the winner is gone");
+        assert!(!fits(&[was_not(2, 3, "free"), swap(4, 5, "free", "a")]), "it was still there");
+        assert!(fits(&[was_not(2, 5, "free"), swap(4, 5, "free", "a")]));
+        // Somebody may have won and doesn't know it.
+        let maybe = |end| Asked { maybe: true, ..swap(2, end, "free", "a") };
+        for end in [3, u64::MAX] {
+            assert!(fits(&[maybe(end), was_not(4, 5, "free")]));
+            assert!(fits(&[maybe(end), swap(4, 5, "free", "b"), asked(6, 7, saw("b"))]));
+            assert!(!fits(&[maybe(end), was_not(4, 5, "free"), swap(6, 7, "free", "b")]));
+            assert!(!fits(&[maybe(end), was_not(4, 5, "free"), asked(6, 7, saw("free"))]));
+        }
+        let of_other = Asked { maybe: true, ..swap(2, 3, "other", "a") };
+        assert!(!fits(&[of_other, asked(4, 5, saw("a"))]), "it can't have worked");
     }
 
     #[test]

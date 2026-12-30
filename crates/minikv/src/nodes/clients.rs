@@ -53,7 +53,7 @@ fn retry(number: u64) -> Out {
 }
 
 /// What a line says, or why it is wrong. A `get` is written like a `del`.
-// rule: N4 v1
+// rule: N4 v2
 fn understand(line: &[u8]) -> Result<Said<'_>, &'static str> {
     if let Some(key) = line.strip_prefix(b"get ") {
         return parse(&[b"del ", key].concat()).map(|_| Said::Get(key));
@@ -68,7 +68,7 @@ fn understand(line: &[u8]) -> Result<Said<'_>, &'static str> {
 }
 
 impl<D: Disk> Node<D> {
-    // rule: N3 v1, N4 v1
+    // rule: N3 v1, N4 v2
     pub(super) fn take_line(&mut self, number: u64, line: &[u8]) {
         let said = match understand(line) {
             Ok(said) => said,

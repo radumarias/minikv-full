@@ -43,6 +43,11 @@ impl Reference {
         self.number
     }
 
+    /// The number of the write, or nothing if the value isn't the old one.
+    pub fn swap(&mut self, key: &[u8], old: &[u8], new: &[u8]) -> Option<u64> {
+        (self.value(key)? == old).then(|| self.put(key, new))
+    }
+
     pub fn value(&self, key: &[u8]) -> Option<Vec<u8>> {
         self.sorted().into_iter().find(|(k, _)| k == key).map(|(_, v)| v)
     }

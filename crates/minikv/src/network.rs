@@ -181,7 +181,7 @@ fn own(dir: &Path, id: usize, list: &[String]) -> Result<(Node<Folder>, File), E
 }
 
 /// The thread with the node.
-// rule: N4 v1, N8 v1
+// rule: N4 v2, N8 v1
 fn serve(node: &mut Node<Folder>, shared: &Shared, incoming: &Receiver<Event>, others: &HashMap<usize, SyncSender<Vec<u8>>>) -> Result<(), Error> {
     let mut waiting: HashMap<u64, Answers> = HashMap::new();
     let mut lines = 0;

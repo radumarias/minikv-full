@@ -35,6 +35,8 @@ enum Step {
     Write(Vec<(Vec<u8>, Option<Vec<u8>>)>),
     PutFor(Vec<u8>, Vec<u8>, u64),
     Batch(Vec<(Vec<u8>, Vec<u8>, u64)>),
+    /// The key, the new value, and the old one if it isn't the one that is there.
+    Swap(Vec<u8>, Vec<u8>, Option<Vec<u8>>),
     Wait(u64),
     Compact,
     Reopen,
@@ -46,6 +48,7 @@ fn step() -> impl Strategy<Value = Step> {
         6 => prop::collection::vec((key(), prop::option::weighted(0.7, value())), 1..5).prop_map(Step::Write),
         3 => (key(), value(), 1u64..5).prop_map(|(k, v, s)| Step::PutFor(k, v, s)),
         3 => prop::collection::vec((key(), value(), 1u64..5), 0..4).prop_map(Step::Batch),
+        4 => (key(), value(), prop::option::weighted(0.3, value())).prop_map(|(k, new, old)| Step::Swap(k, new, old)),
         2 => (0u64..3000).prop_map(Step::Wait),
         1 => Just(Step::Compact),
         1 => Just(Step::Reopen),
@@ -84,7 +87,7 @@ proptest! {
 proptest! {
     #![proptest_config(ProptestConfig { cases: 400, failure_persistence: None, ..ProptestConfig::default() })]
 
-    // rule: S3 v1, S4 v2, S6 v1, S14 v1, S16 v1
+    // rule: S3 v1, S4 v2, S6 v1, S14 v1, S16 v1, S20 v1
     #[test]
     fn calls(steps in prop::collection::vec(step(), 1..25)) {
         let disk = SimDisk::default();
@@ -107,6 +110,10 @@ proptest! {
                     puts.iter().for_each(|(k, v, s)| { reference.put_for(k, v, *s); });
                     let writes: Vec<Write> = puts.into_iter().map(|(k, v, s)| Write::PutFor(k, v, s)).collect();
                     prop_assert_eq!(store.write_batch(&writes).unwrap(), reference.number);
+                }
+                Step::Swap(k, new, old) => {
+                    let old = old.or_else(|| reference.value(&k)).unwrap_or_default();
+                    prop_assert_eq!(store.swap(&k, &old, &new).unwrap(), reference.swap(&k, &old, &new));
                 }
                 Step::Wait(time) => {
                     disk.wait(time);

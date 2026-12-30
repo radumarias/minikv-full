@@ -10,6 +10,7 @@ use testkit::SimDisk;
 #[derive(Arbitrary, Debug)]
 enum Step {
     Put(u8, Vec<u8>),
+    Swap(u8, Option<Vec<u8>>, Vec<u8>),
     Del(u8),
     Get(u8),
     Line(Vec<u8>),
@@ -33,7 +34,7 @@ fn ask(node: &mut Node<SimDisk>, now: &mut u64, line: &[u8]) -> Vec<u8> {
     }
 }
 
-// rule: N3 v1, N4 v1, N8 v1
+// rule: N3 v1, N4 v2, N8 v1, N13 v1
 fuzz_target!(|steps: Vec<Step>| {
     let disk = SimDisk::default();
     let start = || Node::open(disk.clone(), 0, 1, 1).unwrap();
@@ -64,6 +65,18 @@ fuzz_target!(|steps: Vec<Step>| {
                     assert!(answer.starts_with(b"ok "));
                 }
             }
+            Step::Swap(k, old, new) if !new.contains(&b'\n') => {
+                let key = key(k).into_bytes();
+                let old = old.or_else(|| reference.value(&key)).unwrap_or_default();
+                if old.contains(&b' ') || old.contains(&b'\n') {
+                    continue;
+                }
+                let answer = ask(&mut node, &[b"swap ", &key[..], b" ", &old, b" ", &new].concat());
+                match reference.swap(&key, &old, &new) {
+                    Some(_) => assert!(answer.starts_with(b"ok ")),
+                    None => assert_eq!(answer, b"no"),
+                }
+            }
             Step::Del(k) => {
                 reference.del(key(k).as_bytes());
                 assert!(ask(&mut node, format!("del {}", key(k)).as_bytes()).starts_with(b"ok "));
@@ -72,7 +85,7 @@ fuzz_target!(|steps: Vec<Step>| {
                 let right = reference.value(key(k).as_bytes()).map_or(b"none".to_vec(), |v| [b"value ", &v[..]].concat());
                 assert_eq!(ask(&mut node, format!("get {}", key(k)).as_bytes()), right);
             }
-            Step::Line(line) if !line.contains(&b'\n') && !line.starts_with(b"put ") && !line.starts_with(b"del ") => {
+            Step::Line(line) if !line.contains(&b'\n') && !line.starts_with(b"put ") && !line.starts_with(b"del ") && !line.starts_with(b"swap ") => {
                 let answer = ask(&mut node, &line);
                 assert!(line.starts_with(b"get ") || answer.starts_with(b"error "));
             }
