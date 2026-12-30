@@ -1,7 +1,7 @@
 # The models and calls of the store. `scripts/contracts.py write` makes the diagram and the tables of store.md from this file,
 # and a test that doesn't compile when the code differs. `rust` is for that test; people can skip it.
 part = "store"
-use = ["minikv::store::{Change, Disk, Error, Store, MAX_KEY, MAX_VALUE}"]
+use = ["minikv::store::{Change, Disk, Error, Store, Write, MAX_KEY, MAX_SECONDS, MAX_VALUE}"]
 
 [[const]]
 name = "MAX_KEY"
@@ -12,6 +12,11 @@ says = "The most bytes a key can have. The fewest is 1."
 name = "MAX_VALUE"
 value = "1,000,000"
 says = "The most bytes a value can have. The fewest is 0."
+
+[[const]]
+name = "MAX_SECONDS"
+value = "1,000,000,000"
+says = "The most seconds that a value can be given. The fewest is 1."
 
 [[type]]
 name = "Store"
@@ -25,16 +30,26 @@ field = [
 uses = [
   { name = "Disk", says = "keeps its files on" },
   { name = "Change", says = "carries out" },
+  { name = "Write", says = "carries out" },
   { name = "Error", says = "can answer with" },
 ]
 
 [[type]]
 name = "Change"
 kind = "enum"
-says = "One write."
+says = "One write without a time."
 variant = [
   { name = "Put", rust = ["Vec<u8>", "Vec<u8>"], says = "Store this value under this key, in place of an older one." },
   { name = "Del", rust = ["Vec<u8>"], says = "Take this key away. It may be missing already." },
+]
+
+[[type]]
+name = "Write"
+kind = "enum"
+says = "One write, with a time or without."
+variant = [
+  { name = "Plain", rust = ["Change"], says = "A change without a time. What it puts stays for good." },
+  { name = "PutFor", rust = ["Vec<u8>", "Vec<u8>", "u64"], says = "Store this value under this key, in place of an older one, for that many seconds." },
 ]
 
 [[type]]
@@ -43,7 +58,7 @@ kind = "enum"
 says = "Why a call was refused."
 can = ["std::fmt::Debug", "std::fmt::Display"]
 variant = [
-  { name = "Limit", rust = ["&'static str"], says = "A key or a value is too long, or a key is empty. Nothing changed. Exit code 2." },
+  { name = "Limit", rust = ["&'static str"], says = "A key or a value is too long, a key is empty, or the seconds are 0 or too many. Nothing changed. Exit code 2." },
   { name = "Damaged", rust = ["String"], says = "A file isn't what was written. The text says which and what is wrong with it. Exit code 3." },
   { name = "Io", rust = ["std::io::Error"], says = "The disk or the system refused something. Exit code 3." },
 ]
@@ -51,13 +66,13 @@ variant = [
 [[type]]
 name = "Disk"
 kind = "trait"
-says = "One folder with files in it. The program uses a real one, and tests use one that fails or loses its power on purpose."
+says = "One folder with files in it, and the clock. The program uses a real one, and tests use one that fails or loses its power on purpose."
 
 [[call]]
 on = "Store"
 name = "open"
 takes = ["a disk"]
-returns = "the store, after every byte that counts was read and checked, and is safe on the disk. A folder without a store is an empty store. Changes no file"
+returns = "the store, after every byte that counts was read and checked, and is safe on the disk. A folder without a store is an empty store. Changes no file. It looks at the clock once, and keys that have ended by then are not in it"
 errors = "Damaged, Io"
 example = "open the folder `shop`: a store with 2 keys and the number 5"
 rust = "fn(D) -> Result<Store<D>, Error>"
@@ -73,7 +88,7 @@ rust = "fn(&Store<D>) -> u64"
 on = "Store"
 name = "get"
 takes = ["a key"]
-returns = "the value, or nothing if there is no such key"
+returns = "the value, or nothing if there is no such key. It goes by the moment at which this store last looked at the clock: in `open`, `refresh`, `compact` or a write"
 errors = "Limit, Damaged, Io"
 example = "get `milk`: `2`"
 rust = "fn(&Store<D>, &[u8]) -> Result<Option<Vec<u8>>, Error>"
@@ -81,7 +96,7 @@ rust = "fn(&Store<D>, &[u8]) -> Result<Option<Vec<u8>>, Error>"
 [[call]]
 on = "Store"
 name = "keys"
-returns = "all keys, sorted by their bytes"
+returns = "all keys for which `get` finds a value, sorted by their bytes"
 example = "`bread`, then `milk`"
 rust = "fn(&Store<D>) -> Vec<Vec<u8>>"
 
@@ -96,8 +111,17 @@ rust = "fn(&mut Store<D>, &[Change]) -> Result<u64, Error>"
 
 [[call]]
 on = "Store"
+name = "write_timed"
+takes = ["some writes, in their order"]
+returns = "the same as `write`. The time of each value begins at the moment of this call"
+errors = "Limit, Damaged, Io"
+example = "put `session` `anna` for 1800 seconds, then del `bread`, in a new store: 2"
+rust = "fn(&mut Store<D>, &[Write]) -> Result<u64, Error>"
+
+[[call]]
+on = "Store"
 name = "compact"
-returns = "the number of the last write, which stays as it is, once the smaller file is safe on the disk"
+returns = "the number of the last write, which stays as it is, once the smaller file is safe on the disk. Keys that have ended are not in it"
 errors = "Damaged, Io"
 example = "after 1000 writes of the same key: 1000, and the file holds that key once"
 rust = "fn(&mut Store<D>) -> Result<u64, Error>"
@@ -105,7 +129,7 @@ rust = "fn(&mut Store<D>) -> Result<u64, Error>"
 [[call]]
 on = "Store"
 name = "refresh"
-returns = "nothing. The store has caught up with what another program wrote into the folder in the meantime"
+returns = "nothing. The store has caught up with the clock, and with what another program wrote into the folder in the meantime"
 errors = "Damaged, Io"
 example = "`load` waits for its next line, someone else puts `eggs`, `load` goes on: it knows `eggs`"
 rust = "fn(&mut Store<D>) -> Result<(), Error>"
@@ -181,10 +205,22 @@ errors = "what the system says"
 example = "after a rename"
 rust = "fn(&mut T) -> std::io::Result<()>"
 
+[[call]]
+on = "Disk"
+name = "now"
+returns = "what the clock says: milliseconds since the start of 1970. A **Disk** that doesn't say anything about it has the clock of the computer"
+example = "on 2027-01-01 at 00:00 UTC: 1798761600000"
+rust = "fn(&T) -> u64"
+
 [[command]]
 say = "minikv <dir> put K V"
 answer = "`ok N` once the write is safe on the disk. Exit code 0"
 example = "`minikv shop put milk 2` in a new store prints `ok 1`"
+
+[[command]]
+say = "minikv <dir> put K V ttl SECONDS"
+answer = "`ok N` like the one above. The key is gone by itself that many seconds later. Exit code 0"
+example = "`minikv shop put session anna ttl 1800` prints `ok 3`, and half an hour later `get session` prints nothing"
 
 [[command]]
 say = "minikv <dir> del K"
@@ -208,5 +244,5 @@ example = "`minikv shop compact` after five writes prints `ok 5`"
 
 [[command]]
 say = "minikv <dir> load"
-answer = "for each line of stdin (`put K V`, `del K` or `compact`) `ok N`, before it waits for the next line. Exit code 0"
+answer = "for each line of stdin (`put K V`, `put K V ttl SECONDS`, `del K` or `compact`) `ok N`, before it waits for the next line. Exit code 0"
 example = "the lines `put milk 2` and `del bread` in a new store print `ok 1` and `ok 2`"

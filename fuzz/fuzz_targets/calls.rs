@@ -3,20 +3,22 @@
 
 use arbitrary::Arbitrary;
 use libfuzzer_sys::fuzz_target;
-use minikv::store::{Change, Store};
+use minikv::store::{Change, Store, Write};
 use reference::Reference;
 use testkit::SimDisk;
 
 #[derive(Arbitrary, Debug)]
 enum Step {
     Put(Vec<u8>, Vec<u8>),
+    PutFor(Vec<u8>, Vec<u8>, u32),
+    Wait(u16),
     Del(Vec<u8>),
     Compact,
     Reopen,
     Refresh,
 }
 
-// rule: S3 v1, S4 v1, S7 v1
+// rule: S3 v1, S4 v2, S7 v2, S14 v1
 fuzz_target!(|steps: Vec<Step>| {
     let disk = SimDisk::default();
     let mut store = Store::open(disk.clone()).unwrap();
@@ -28,6 +30,15 @@ fuzz_target!(|steps: Vec<Step>| {
                 let right = (fits(&k) && v.len() <= 1_000_000).then(|| reference.put(&k, &v));
                 assert_eq!(store.write(&[Change::Put(k, v)]).ok(), right);
             }
+            Step::PutFor(k, v, seconds) => {
+                let seconds = u64::from(seconds) % 1_000_000_010;
+                let right = (fits(&k) && (1..=1_000_000_000).contains(&seconds)).then(|| reference.put_for(&k, &v, seconds));
+                assert_eq!(store.write_timed(&[Write::PutFor(k, v, seconds)]).ok(), right);
+            }
+            Step::Wait(time) => {
+                disk.wait(u64::from(time));
+                reference.now += u64::from(time);
+            }
             Step::Del(k) => {
                 let right = fits(&k).then(|| reference.del(&k));
                 assert_eq!(store.write(&[Change::Del(k)]).ok(), right);
@@ -37,6 +48,7 @@ fuzz_target!(|steps: Vec<Step>| {
             Step::Refresh => store.refresh().unwrap(),
         }
     }
+    store.refresh().unwrap();
     let found: Vec<_> = store.keys().into_iter().map(|k| (store.get(&k).unwrap().unwrap(), k)).map(|(v, k)| (k, v)).collect();
     assert_eq!(found, reference.sorted());
 });

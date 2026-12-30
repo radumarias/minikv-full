@@ -2,11 +2,11 @@
 
 # Store
 
-Page version 1. Part of the [contracts](CONTRACTS.md). Builds on nothing.
+Page version 2. Part of the [contracts](CONTRACTS.md). Builds on nothing.
 
 ## 1. Goal
 
-Keeps keys and values on the disk for somebody's own scripts. What was answered with `ok` is there, whatever happens to the program or the power. A damaged file is told, and never answered from.
+Keeps keys and values on the disk for somebody's own scripts. What was answered with `ok` is there, whatever happens to the program or the power. A damaged file is told, and never answered from. A value can be stored for some time only, and then it is gone by itself.
 
 ## 2. Models and calls
 
@@ -24,16 +24,23 @@ classDiagram
     get(a key)
     keys()
     write(some changes, in their order)
+    write_timed(some writes, in their order)
     compact()
     refresh()
   }
   Store --> Disk : keeps its files on
   Store --> Change : carries out
+  Store --> Write : carries out
   Store --> Error : can answer with
   class Change {
     <<one of>>
     Put
     Del
+  }
+  class Write {
+    <<one of>>
+    Plain
+    PutFor
   }
   class Error {
     <<one of>>
@@ -51,6 +58,7 @@ classDiagram
     rename(the old name, the new name)
     remove(a file name)
     sync_folder()
+    now()
   }
 ```
 
@@ -61,37 +69,46 @@ classDiagram
 | `keys` | the keys, sorted by their bytes |
 | `number` | the number of the last write |
 
-**Change:** One write.
+**Change:** One write without a time.
 
 | One of | When |
 |---|---|
 | `Put` | Store this value under this key, in place of an older one. |
 | `Del` | Take this key away. It may be missing already. |
 
+**Write:** One write, with a time or without.
+
+| One of | When |
+|---|---|
+| `Plain` | A change without a time. What it puts stays for good. |
+| `PutFor` | Store this value under this key, in place of an older one, for that many seconds. |
+
 **Error:** Why a call was refused.
 
 | One of | When |
 |---|---|
-| `Limit` | A key or a value is too long, or a key is empty. Nothing changed. Exit code 2. |
+| `Limit` | A key or a value is too long, a key is empty, or the seconds are 0 or too many. Nothing changed. Exit code 2. |
 | `Damaged` | A file isn't what was written. The text says which and what is wrong with it. Exit code 3. |
 | `Io` | The disk or the system refused something. Exit code 3. |
 
-**Disk:** One folder with files in it. The program uses a real one, and tests use one that fails or loses its power on purpose.
+**Disk:** One folder with files in it, and the clock. The program uses a real one, and tests use one that fails or loses its power on purpose.
 
 | Fixed number | Value | What for |
 |---|---:|---|
 | `MAX_KEY` | 1024 | The most bytes a key can have. The fewest is 1. |
 | `MAX_VALUE` | 1,000,000 | The most bytes a value can have. The fewest is 0. |
+| `MAX_SECONDS` | 1,000,000,000 | The most seconds that a value can be given. The fewest is 1. |
 
 | Call | Takes | Returns | Errors | For example |
 |---|---|---|---|---|
-| `Store.open` | a disk | the store, after every byte that counts was read and checked, and is safe on the disk. A folder without a store is an empty store. Changes no file | Damaged, Io | open the folder `shop`: a store with 2 keys and the number 5 |
+| `Store.open` | a disk | the store, after every byte that counts was read and checked, and is safe on the disk. A folder without a store is an empty store. Changes no file. It looks at the clock once, and keys that have ended by then are not in it | Damaged, Io | open the folder `shop`: a store with 2 keys and the number 5 |
 | `Store.number` | nothing | the number of the last write, 0 in a new store | none | after the first `put`: 1 |
-| `Store.get` | a key | the value, or nothing if there is no such key | Limit, Damaged, Io | get `milk`: `2` |
-| `Store.keys` | nothing | all keys, sorted by their bytes | none | `bread`, then `milk` |
+| `Store.get` | a key | the value, or nothing if there is no such key. It goes by the moment at which this store last looked at the clock: in `open`, `refresh`, `compact` or a write | Limit, Damaged, Io | get `milk`: `2` |
+| `Store.keys` | nothing | all keys for which `get` finds a value, sorted by their bytes | none | `bread`, then `milk` |
 | `Store.write` | some changes, in their order | the number of the last one, once all of them are safe on the disk. If the power goes before that, the first ones may be there and the rest not, but none by halves | Limit, Damaged, Io | put `milk` `2`, then del `bread`, in a new store: 2 |
-| `Store.compact` | nothing | the number of the last write, which stays as it is, once the smaller file is safe on the disk | Damaged, Io | after 1000 writes of the same key: 1000, and the file holds that key once |
-| `Store.refresh` | nothing | nothing. The store has caught up with what another program wrote into the folder in the meantime | Damaged, Io | `load` waits for its next line, someone else puts `eggs`, `load` goes on: it knows `eggs` |
+| `Store.write_timed` | some writes, in their order | the same as `write`. The time of each value begins at the moment of this call | Limit, Damaged, Io | put `session` `anna` for 1800 seconds, then del `bread`, in a new store: 2 |
+| `Store.compact` | nothing | the number of the last write, which stays as it is, once the smaller file is safe on the disk. Keys that have ended are not in it | Damaged, Io | after 1000 writes of the same key: 1000, and the file holds that key once |
+| `Store.refresh` | nothing | nothing. The store has caught up with the clock, and with what another program wrote into the folder in the meantime | Damaged, Io | `load` waits for its next line, someone else puts `eggs`, `load` goes on: it knows `eggs` |
 | `Disk.len` | a file name | how many bytes the file has, or nothing if there is no such file | what the system says | `minikv.data`: 8230 |
 | `Disk.read` | a file name, a place in it, room for bytes | how many bytes it read into the room from that place on. 0 only at the end of the file or if there is no room | what the system says, also if there is no such file | `minikv.data`, from byte 0, room for 4096: 4096 |
 | `Disk.write` | a file name, a place in it, bytes | nothing, once all bytes are written at that place. Makes the file if it isn't there, and makes it longer if needed | what the system says. Any part of the bytes may be written then | write 38 bytes at the end of `minikv.data` |
@@ -100,32 +117,37 @@ classDiagram
 | `Disk.rename` | the old name, the new name | nothing. A file that had the new name is replaced in one step | what the system says | `minikv.new` becomes `minikv.data` |
 | `Disk.remove` | a file name | nothing. The file is gone | what the system says, also if there is no such file | remove `minikv.new` |
 | `Disk.sync_folder` | nothing | nothing, once the names of all files are safe from a loss of power: which there are, and which were renamed or removed | what the system says | after a rename |
+| `Disk.now` | nothing | what the clock says: milliseconds since the start of 1970. A **Disk** that doesn't say anything about it has the clock of the computer | none | on 2027-01-01 at 00:00 UTC: 1798761600000 |
 
 | Say this | Answer | For example |
 |---|---|---|
 | `minikv <dir> put K V` | `ok N` once the write is safe on the disk. Exit code 0 | `minikv shop put milk 2` in a new store prints `ok 1` |
+| `minikv <dir> put K V ttl SECONDS` | `ok N` like the one above. The key is gone by itself that many seconds later. Exit code 0 | `minikv shop put session anna ttl 1800` prints `ok 3`, and half an hour later `get session` prints nothing |
 | `minikv <dir> del K` | `ok N`, also if the key was missing. Exit code 0 | `minikv shop del milk` prints `ok 2` |
 | `minikv <dir> get K` | the value and a line break, exit code 0. Nothing and exit code 1 if there is no such key | `minikv shop get milk` prints `2` |
 | `minikv <dir> scan` | for each key a line with the key, a tab and the value, sorted by the bytes of the keys. Exit code 0 | `bread`, tab, `3`, then `milk`, tab, `2` |
 | `minikv <dir> compact` | `ok N` with the number of the last write. Exit code 0 | `minikv shop compact` after five writes prints `ok 5` |
-| `minikv <dir> load` | for each line of stdin (`put K V`, `del K` or `compact`) `ok N`, before it waits for the next line. Exit code 0 | the lines `put milk 2` and `del bread` in a new store print `ok 1` and `ok 2` |
+| `minikv <dir> load` | for each line of stdin (`put K V`, `put K V ttl SECONDS`, `del K` or `compact`) `ok N`, before it waits for the next line. Exit code 0 | the lines `put milk 2` and `del bread` in a new store print `ok 1` and `ok 2` |
 
 <!-- end of the generated part -->
 
 ## 3. Rules
 
-* <a id="s1"></a>**S1 v1 Ok means safe.** A write that was answered with `ok N` is there from then on, also if the program is killed or the power goes right after it, until a later write changes the same key. The same holds for everything that `get` or `scan` has shown.
+* <a id="s1"></a>**S1 v2 Ok means safe.** A write that was answered with `ok N` is there from then on, also if the program is killed or the power goes right after it, until a later write changes the same key or its time is over ([S14](#s14)). The time that a value was given is as safe as the value. The same holds for everything that `get` or `scan` has shown.
 * <a id="s2"></a>**S2 v1 In order, and never by halves.** After a kill, a loss of power or an error, the store holds exactly what the first M writes left, for some M that is at least the last number answered with `ok`. A write that was cut short is there whole or not at all, and it is no damage: the next command simply works, without a message, and the next write gets the number M + 1. A `compact` that was cut short changes nothing that `get`, `scan` or the numbers show.
-  *Depends on:* [S1 v1](#s1)
+  *Depends on:* [S1 v2](#s1)
 * <a id="s3"></a>**S3 v1 Every write has a number.** The first `put` or `del` in a new store is 1, and each further one is one more, also a `del` of a missing key and a `put` of the same value again. `compact` and a restart don't change the number.
-* <a id="s4"></a>**S4 v1 The last write counts.** `get` prints the value of the last `put` of this key and a line break. If there was none, or a `del` came after it, it prints nothing and the exit code is 1. `scan` prints exactly the keys for which `get` finds a value, each once, sorted by their bytes. All bytes come back as they went in.
-* <a id="s5"></a>**S5 v1 Load works line by line.** `load` carries out its lines in their order and prints `ok N` for each. It prints the answer to every line that it has received whole before it waits for more. At the first line that is wrong it stops with exit code 2: the lines before it are done and answered, that line and all after it are not carried out. Wrong is every line that isn't exactly `put K V`, `del K` or `compact`, also an empty one, `del a b`, and `compact` with something behind it. The last line counts also without a line feed at its end.
+* <a id="s4"></a>**S4 v2 The last write counts.** `get` prints the value of the last `put` of this key and a line break. If there was none, or a `del` came after it, or its time is over ([S14](#s14)), it prints nothing and the exit code is 1. `scan` prints exactly the keys for which `get` finds a value, each once, sorted by their bytes. All bytes come back as they went in.
+* <a id="s5"></a>**S5 v2 Load works line by line.** `load` carries out its lines in their order and prints `ok N` for each. It prints the answer to every line that it has received whole before it waits for more. At the first line that is wrong it stops with exit code 2: the lines before it are done and answered, that line and all after it are not carried out. Wrong is every line that isn't exactly `put K V`, `put K V ttl SECONDS`, `del K` or `compact`, also an empty one, `del a b`, and `compact` with something behind it. If what stands behind `put K ` ends with a space, `ttl`, a space and only digits, then the digits are the SECONDS and V is what stands before that space, also if V is empty then. Such a line is wrong if the SECONDS aren't allowed ([S7](#s7)). Every other `put` is one without a time, and V is everything behind `put K `, as before: `put a 1 ttl 5s` stores `1 ttl 5s`, and `put a ttl 5` stores `ttl 5`. The last line counts also without a line feed at its end.
 * <a id="s6"></a>**S6 v1 Compact keeps everything and makes it small.** After `compact`, `get`, `scan` and the number are the same as before. All files of the store together have at most 10,000 bytes, and for each key the bytes of the key, the bytes of its value and 32 more.
-* <a id="s7"></a>**S7 v1 Typed wrong changes nothing.** An unknown command, a missing or extra argument, an empty name for the folder, an empty key, a key of more than 1024 bytes or a value of more than 1,000,000 bytes ends with exit code 2 and a message on stderr. Nothing is printed on stdout, and no folder or file is made or changed. For a wrong line of a `load`, [S5](#s5) says what happens.
+* <a id="s7"></a>**S7 v2 Typed wrong changes nothing.** An unknown command, a missing or extra argument, an empty name for the folder, an empty key, a key of more than 1024 bytes, a value of more than 1,000,000 bytes, another word where `ttl` belongs or SECONDS that aren't allowed ends with exit code 2 and a message on stderr. Nothing is printed on stdout, and no folder or file is made or changed. SECONDS are digits and nothing else, and as a number 1 to 1,000,000,000. Zeros in front change nothing, however many there are: `060` is 60. For a wrong line of a `load`, [S5](#s5) says what happens.
 * <a id="s8"></a>**S8 v1 Looking changes nothing.** `get` and `scan` make no folder and no file, and change none. In a folder that isn't there or has no store in it, `get` ends with 1 and `scan` prints nothing and ends with 0. If `<dir>` is a file and not a folder, that is trouble for every command: exit code 3, and the file stays as it is.
 * <a id="s9"></a>**S9 v1 Several at once.** When several programs work on the same folder at the same time, the result is as if their commands, and the single lines of a `load`, had come one after the other. They wait for each other and don't fail because of it. A `load` that waits for its next line, and a `get`, `scan` or `load` that waits for somebody to read what it prints, hold up nobody.
 * <a id="s10"></a>**S10 v1 A hundred thousand keys.** With 100,000 keys of up to 20 bytes and values of 100 bytes, `load` from a file writes them within 5 minutes, and each of `get`, `put`, `del`, `scan` and `compact` takes less than 5 seconds. This is measured with the release build on a computer with an SSD.
 * <a id="s13"></a>**S13 v1 Nothing else is printed.** Stdout holds the answers of the table above and nothing else. When the exit code is 0 or 1, stderr stays empty. There are no colors, no version command and no help command: `--help` is typed wrong, like any other unknown word, and the message on stderr then says how to type it.
+* <a id="s14"></a>**S14 v1 A key can end by itself.** After `put K V ttl SECONDS` the key is there until that many seconds have passed since the write was carried out, and from then on it is gone for every command, as if somebody had said `del K` at that moment: `get` doesn't find it, `scan` leaves it out, and an older value under the same key doesn't come back. The clock of the computer counts, also while no program runs or the computer is off. That a key ends is no write: the number stays as it is. Only the last write of a key says when it ends. So a `put` without `ttl` stays for good, and one with `ttl` starts anew. `get`, `scan`, `compact` and a restart don't make the time longer or shorter. Keys without a time are never touched by any of this. A key that has ended takes no room any more after the next `compact`.
+  *Depends on:* [S4 v2](#s4)
+* <a id="s15"></a>**S15 v1 What was stored before stays.** A store that the version before this one has written reads the same as it did there, none of its keys ends by itself, and every command works on it. As long as nothing was put with `ttl`, the files are the same as the ones that the version before writes, so that version can go on with them.
 
 ## 4. Constraints
 
@@ -137,21 +159,24 @@ classDiagram
 * If one of the two pages is damaged, there has to be at least one such record behind the end that the other page names, and nothing else. Then the store is complete, because the record was safe before the page was touched. If there is none, it is damage.
 * Every command makes what it found safe before it answers, the names of the files too. The first write of a command, and of a `load` after each wait, doesn't rely on that: it writes again whatever an earlier write may have left there without its `ok`, and only then adds its own.
 * Every command reads and checks the whole file. All keys have to fit into memory, but not the values.
-* `minikv.data` only grows until somebody says `compact`. That needs room for the new file beside the old one.
+* One command, and one line of a `load`, goes by one moment. It is taken once the command has its turn and has read the file, so waiting for others uses up no time of the value. A `scan` whose answer is read slowly still shows what was there at that moment. Lines of a `load` that came together may go by the same moment.
+* What is stored is the moment of the end, in milliseconds since the start of 1970, and not how long it takes until then. If somebody sets the clock of the computer forward, keys end earlier. If somebody sets it back, they end later, and one that was gone can be there again until its time comes once more. If somebody says `compact` while the clock is wrong, what is gone by that clock is gone for good. More is not promised for a clock that is wrong or was changed. But an older value never comes back, and a key without a time is never touched.
+* `minikv.data` only grows until somebody says `compact`. A key that has ended still takes its room until then. That needs room for the new file beside the old one.
 * The first `put`, `del`, `load` or `compact` also makes the folders above `<dir>` if they are missing. `load` makes the folder even if no line comes.
 * A line for `load` ends with a line feed, and nothing else is taken off: a carriage return is part of the value. The last line may end without one. `put K` without a space behind K is wrong, `put K ` with nothing behind the space stores an empty value. An empty line is wrong.
 * If an answer can't be written to stdout, because the reader has gone or a disk is full, the program stops with exit code 3. `load` carries out no further lines then. If stdout was closed before the start (`>&-`), nobody wants to see the answers: everything goes on as usual, with the usual exit codes.
 * What a **Disk** promises, and all the store may rely on: after a loss of power, everything is there that was written before the last `sync` of that file that went well. Bytes that were written or cut off after it may be old, new or anything else, each on its own, and the file may have any length between. After a `sync` that failed, a later one doesn't make up for it: bytes from before the failure have to be written again. A new, renamed or removed name may be back to what it was at the last `sync_folder` that went well, but never names half of a file. A `sync_folder` that goes well makes all names safe, also after one that failed.
-* After `Io` from `write`, `compact` or `refresh`, this `Store` refuses everything else but `get`, `keys` and `number`. A new `open` goes on.
-* There is no flag to switch this off, because it is the first version and nothing exists yet that it could break. It is undone by not using it.
+* After `Io` from `write`, `write_timed`, `compact` or `refresh`, this `Store` refuses everything else but `get`, `keys` and `number`. A new `open` goes on.
+* There is no flag to switch this off. The store was the first version, and nothing existed that it could break. For keys that end, the word `ttl` is the switch: who doesn't use it gets the same answers and the same files as before, but for lines of a `load` whose value ends with ` ttl ` and digits.
 * The layout of `minikv.data` has a version in it. A later program can read these files, or says that it can't.
+* A `put` with `ttl` is a new kind of record, and all else in the layout stays. The version before this one doesn't know that kind: it says that the file is damaged, with exit code 3, and changes nothing. Only a first such `put` that was cut short before its `ok` can go unnoticed there, and is dropped then by the next write of the older version. After all such keys have ended or were replaced or deleted, a `compact` by this version makes a file that the older one reads again.
 
 ## 5. When things fail
 
 * <a id="s11"></a>**S11 v1 Damage is told.** If bytes of the store's files were changed, or a file was cut short, emptied or removed, each command either does and prints exactly what it would have without the damage, or it prints nothing on stdout, says on stderr which file is damaged, ends with exit code 3 and changes no file. The first is only possible if the damaged place no longer counts for anything, or if the rest of the file makes up for it with certainty. If the program can't tell damage from a write that was cut short, it says damage. It never prints a wrong value, leaves out a key or a write that was answered with `ok`, or says that a key is missing when it isn't.
-  *Depends on:* [S1 v1](#s1)
+  *Depends on:* [S1 v2](#s1)
 * <a id="s12"></a>**S12 v1 A disk that fails is told.** If the disk is full, refuses or breaks, the command ends with exit code 3 and a message on stderr, and prints no `ok` for a write that isn't safe. Everything that had its `ok` before is still there, and once the disk works again, so does the store. A `compact` that fails leaves the store as it was.
-  *Depends on:* [S1 v1](#s1), [S2 v1](#s2)
+  *Depends on:* [S1 v2](#s1), [S2 v1](#s2)
 
 ## 6. Out of scope
 
@@ -160,4 +185,6 @@ classDiagram
 * A value that never got its `ok`, but was shown by `get` after its command was killed: it can still vanish if the disk then refuses a `sync` and after that the power goes. What got its `ok` can't.
 * Keeping values secret, or safe from somebody who changes them and their checksums on purpose.
 * Values with a line break or a tab in `scan`: they come out as they are, so a script can't always tell where one ends.
-* Values with a line break and keys with a space in `load`.
+* Values with a line break and keys with a space in `load`. A value that ends with a space, `ttl`, a space and digits, and stays for good: a `load` can't store it, the command can.
+* Showing when a key ends, or changing that without a new `put`. `scan` shows nothing of it, so a store that is loaded from the `scan` of another one has lost all times.
+* Telling whether the clock of the computer is right.

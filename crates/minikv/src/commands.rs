@@ -1,16 +1,16 @@
 //! The commands that a person types.
 
 use crate::folder::{is_there, lock, make, make_names_safe, Folder};
-use crate::lines::{parse, Line, Lines};
-use crate::store::{check, check_key, Change, Error, Store, DATA};
+use crate::lines::{parse, seconds, Line, Lines};
+use crate::store::{check_key, check_write, Change, Error, Store, Write, DATA};
 use std::ffi::OsStr;
 use std::fmt;
-use std::io::{self, BufWriter, Read, Write};
+use std::io::{self, BufWriter, Read, Write as Output};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-const USAGE: &str = "type it like this: minikv <dir> put K V | del K | get K | scan | compact | load
-K has 1 to 1024 bytes, V has 0 to 1,000,000 bytes, and `load` reads lines like `put K V`, `del K` and `compact`";
+const USAGE: &str = "type it like this: minikv <dir> put K V [ttl SECONDS] | del K | get K | scan | compact | load
+K has 1 to 1024 bytes, V has 0 to 1,000,000 bytes, SECONDS is a whole number from 1 to 1000000000, and `load` reads lines like `put K V`, `put K V ttl SECONDS`, `del K` and `compact`";
 
 /// Why the program stops.
 #[derive(Debug)]
@@ -51,14 +51,14 @@ fn trouble(e: io::Error) -> Stop {
 
 #[derive(Debug)]
 enum Command {
-    Write(Change),
+    Write(Write),
     Get(Vec<u8>),
     Scan,
     Compact,
     Load,
 }
 
-// rule: S7 v1, S13 v1
+// rule: S7 v2, S13 v1
 fn understand(args: &[Vec<u8>]) -> Result<(PathBuf, Command), Stop> {
     let words: Vec<&[u8]> = args.iter().map(Vec::as_slice).collect();
     let what = match &words[..] {
@@ -74,8 +74,9 @@ fn understand(args: &[Vec<u8>]) -> Result<(PathBuf, Command), Stop> {
 
 fn command(words: &[&[u8]]) -> Option<Command> {
     Some(match words {
-        [b"put", key, value] => Command::Write(Change::Put(key.to_vec(), value.to_vec())),
-        [b"del", key] => Command::Write(Change::Del(key.to_vec())),
+        [b"put", key, value] => Command::Write(Write::Plain(Change::Put(key.to_vec(), value.to_vec()))),
+        [b"put", key, value, b"ttl", digits] => Command::Write(Write::PutFor(key.to_vec(), value.to_vec(), seconds(digits))),
+        [b"del", key] => Command::Write(Write::Plain(Change::Del(key.to_vec()))),
         [b"get", key] => Command::Get(key.to_vec()),
         [b"scan"] => Command::Scan,
         [b"compact"] => Command::Compact,
@@ -84,24 +85,24 @@ fn command(words: &[&[u8]]) -> Option<Command> {
     })
 }
 
-// rule: S7 v1
+// rule: S7 v2
 fn check_command(command: &Command) -> Result<(), Stop> {
     match command {
-        Command::Write(change) => Ok(check(change)?),
+        Command::Write(what) => Ok(check_write(what)?),
         Command::Get(key) => Ok(check_key(key)?),
         _ => Ok(()),
     }
 }
 
 /// Carries out what was typed and returns the exit code.
-pub(crate) fn run(args: &[Vec<u8>], input: impl Read, out: impl Write) -> Result<u8, Stop> {
+pub(crate) fn run(args: &[Vec<u8>], input: impl Read, out: impl Output) -> Result<u8, Stop> {
     let (dir, command) = understand(args)?;
     let mut out = BufWriter::with_capacity(1 << 16, out);
     let code = match command {
         Command::Get(key) => get(&dir, &key, &mut out),
         Command::Scan => scan(&dir, &mut out),
         Command::Load => load(&dir, input, &mut out),
-        Command::Write(change) => write(&dir, &mut out, |store| store.write(&[change])),
+        Command::Write(what) => write(&dir, &mut out, |store| store.write_timed(&[what])),
         Command::Compact => write(&dir, &mut out, Store::compact),
     }?;
     out.flush().map_err(Stop::Answer)?;
@@ -109,7 +110,7 @@ pub(crate) fn run(args: &[Vec<u8>], input: impl Read, out: impl Write) -> Result
 }
 
 /// The store as it is now, or nothing if there is no such folder. Nobody has to wait for what comes after this.
-// rule: S1 v1, S8 v1, S9 v1
+// rule: S1 v2, S8 v1, S9 v1
 fn look(dir: &Path) -> Result<Option<Store<Folder>>, Stop> {
     if !is_there(dir).map_err(trouble)? {
         return Ok(None);
@@ -122,16 +123,16 @@ fn look(dir: &Path) -> Result<Option<Store<Folder>>, Stop> {
     Ok(Some(Store::open(Folder::new(dir, false))?))
 }
 
-// rule: S4 v1
-fn get(dir: &Path, key: &[u8], out: &mut impl Write) -> Result<u8, Stop> {
+// rule: S4 v2
+fn get(dir: &Path, key: &[u8], out: &mut impl Output) -> Result<u8, Stop> {
     let Some(store) = look(dir)? else { return Ok(1) };
     let Some(value) = store.get(key)? else { return Ok(1) };
     out.write_all(&value).and_then(|()| out.write_all(b"\n")).map_err(Stop::Answer)?;
     Ok(0)
 }
 
-// rule: S4 v1
-fn scan(dir: &Path, out: &mut impl Write) -> Result<u8, Stop> {
+// rule: S4 v2
+fn scan(dir: &Path, out: &mut impl Output) -> Result<u8, Stop> {
     let Some(store) = look(dir)? else { return Ok(0) };
     for key in store.keys() {
         let value = store.get(&key)?.unwrap_or_default();
@@ -142,8 +143,8 @@ fn scan(dir: &Path, out: &mut impl Write) -> Result<u8, Stop> {
     Ok(0)
 }
 
-// rule: S1 v1, S9 v1
-fn write(dir: &Path, out: &mut impl Write, step: impl FnOnce(&mut Store<Folder>) -> Result<u64, Error>) -> Result<u8, Stop> {
+// rule: S1 v2, S9 v1
+fn write(dir: &Path, out: &mut impl Output, step: impl FnOnce(&mut Store<Folder>) -> Result<u64, Error>) -> Result<u8, Stop> {
     make(dir).map_err(trouble)?;
     let number = {
         let _lock = lock(dir).map_err(trouble)?;
@@ -154,8 +155,8 @@ fn write(dir: &Path, out: &mut impl Write, step: impl FnOnce(&mut Store<Folder>)
 }
 
 /// Carries out the lines as they come. It holds the folder only while it writes, never while it waits or prints.
-// rule: S5 v1, S9 v1
-fn load(dir: &Path, input: impl Read, out: &mut impl Write) -> Result<u8, Stop> {
+// rule: S5 v2, S9 v1
+fn load(dir: &Path, input: impl Read, out: &mut impl Output) -> Result<u8, Stop> {
     make(dir).map_err(trouble)?;
     let mut store = {
         let _lock = lock(dir).map_err(trouble)?;
@@ -178,7 +179,7 @@ fn load(dir: &Path, input: impl Read, out: &mut impl Write) -> Result<u8, Stop> 
     Ok(0)
 }
 
-fn answer(out: &mut impl Write, numbers: &[u64]) -> io::Result<()> {
+fn answer(out: &mut impl Output, numbers: &[u64]) -> io::Result<()> {
     numbers.iter().try_for_each(|number| writeln!(out, "ok {number}"))?;
     out.flush()
 }
@@ -195,29 +196,29 @@ fn up_to_the_first_wrong(texts: &[Vec<u8>]) -> (Vec<Line>, Option<&'static str>)
 }
 
 /// Writes that stand together become safe together, so that many lines don't take many times as long as one.
-// rule: S5 v1, S9 v1, S10 v1
+// rule: S5 v2, S9 v1, S10 v1
 fn carry_out(dir: &Path, store: &mut Store<Folder>, lines: Vec<Line>, numbers: &mut Vec<u64>) -> Result<(), Stop> {
     if lines.is_empty() {
         return Ok(());
     }
     let _lock = lock(dir).map_err(trouble)?;
     store.refresh()?;
-    let mut changes = vec![];
+    let mut writes = vec![];
     for line in lines {
         match line {
-            Line::Write(change) => changes.push(change),
+            Line::Write(write) => writes.push(write),
             Line::Compact => {
-                add(store, &mut changes, numbers)?;
+                add(store, &mut writes, numbers)?;
                 numbers.push(store.compact()?);
             }
         }
     }
-    add(store, &mut changes, numbers)
+    add(store, &mut writes, numbers)
 }
 
-fn add(store: &mut Store<Folder>, changes: &mut Vec<Change>, numbers: &mut Vec<u64>) -> Result<(), Stop> {
-    let last = store.write(changes)?;
-    numbers.extend(last - changes.len() as u64 + 1..=last);
-    changes.clear();
+fn add(store: &mut Store<Folder>, writes: &mut Vec<Write>, numbers: &mut Vec<u64>) -> Result<(), Stop> {
+    let last = store.write_timed(writes)?;
+    numbers.extend(last - writes.len() as u64 + 1..=last);
+    writes.clear();
     Ok(())
 }

@@ -3,20 +3,23 @@
 //! * Two pages of 4096 bytes. Each: the mark of this version (8 bytes), the number of the last write (8), where the
 //!   data ends (8), the checksum of all records up to there (8), which of the two pages it is (1), zeros, and in the
 //!   last 8 bytes the checksum of the page.
-//! * Then the records. Each: its checksum (8), which goes on from the one of the record before, 1 for a put or 2 for
-//!   a del, and 128 more for the last record of those that were written together (1), the length of the key (2), the length of the value (4), the key, the value.
+//! * Then the records. Each: its checksum (8), which goes on from the one of the record before, 1 for a put, 2 for
+//!   a del or 3 for a put that ends by itself, and 128 more for the last record of those that were written together (1),
+//!   the length of the key (2), the length of the value (4), only with a 3 the moment of the end in milliseconds since
+//!   1970 (8), the key, the value. The version before S14 doesn't know the 3 and calls such a file damaged.
 
 use crate::checksum::checksum;
-use crate::store::{Change, MAX_KEY, MAX_VALUE};
+use crate::store::{MAX_KEY, MAX_VALUE};
 
 pub(crate) const PAGE: usize = 4096;
 /// Where the records begin.
 pub(crate) const START: u64 = 2 * PAGE as u64;
-/// The bytes of a record before its key.
+/// The first bytes of every record. The key comes after them, or the moment of the end if there is one.
 pub(crate) const HEAD: usize = 15;
 const MARK: &[u8; 8] = b"minikv 1";
 const PUT: u8 = 1;
 const DEL: u8 = 2;
+const PUT_UNTIL: u8 = 3;
 const LAST: u8 = 128;
 
 fn number(bytes: &[u8]) -> u64 {
@@ -57,6 +60,17 @@ pub(crate) struct Place {
     pub len: usize,
     /// The checksum of everything before it.
     pub before: u64,
+    /// When the value ends by itself. Nothing if it stays.
+    pub end: Option<u64>,
+}
+
+/// What a record says.
+#[derive(Clone, Copy)]
+pub(crate) struct Entry<'a> {
+    pub key: &'a [u8],
+    /// Nothing for a del.
+    pub value: Option<&'a [u8]>,
+    pub end: Option<u64>,
 }
 
 /// The first bytes of a record.
@@ -80,16 +94,20 @@ impl Head {
             value: number(&bytes[11..15]) as usize,
         };
         let fits = (1..=MAX_KEY).contains(&head.key) && head.value <= MAX_VALUE;
-        (fits && (head.kind == PUT || head.kind == DEL && head.value == 0)).then_some(head)
+        (fits && (matches!(head.kind, PUT | PUT_UNTIL) || head.kind == DEL && head.value == 0)).then_some(head)
     }
 
     /// The bytes of the whole record.
     pub(crate) fn len(self) -> usize {
-        HEAD + self.key + self.value
+        self.key_at() + self.key + self.value
+    }
+
+    fn key_at(self) -> usize {
+        if self.kind == PUT_UNTIL { HEAD + 8 } else { HEAD }
     }
 
     pub(crate) fn is_put(self) -> bool {
-        self.kind == PUT
+        self.kind != DEL
     }
 
     /// Whether all records that were written together with it are there.
@@ -108,26 +126,38 @@ impl Head {
     }
 
     pub(crate) fn key(self, record: &[u8]) -> &[u8] {
-        &record[HEAD..HEAD + self.key]
+        &record[self.key_at()..][..self.key]
     }
 
     pub(crate) fn value(self, record: &[u8]) -> &[u8] {
-        &record[HEAD + self.key..]
+        &record[self.key_at() + self.key..]
+    }
+
+    // rule: S14 v1
+    pub(crate) fn end(self, record: &[u8]) -> Option<u64> {
+        (self.kind == PUT_UNTIL).then(|| number(&record[HEAD..HEAD + 8]))
     }
 }
 
-/// Adds the record of a change to `bytes`. Returns its checksum. `last` says that nothing more is written together with it.
-pub(crate) fn add_record(bytes: &mut Vec<u8>, before: u64, change: &Change, last: bool) -> u64 {
-    let (kind, key, value) = match change {
-        Change::Put(key, value) => (PUT, key, &value[..]),
-        Change::Del(key) => (DEL, key, &[][..]),
+/// Adds a record to `bytes`. Returns its checksum. `last` says that nothing more is written together with it.
+/// Without an end the bytes are the ones that the version before S14 writes.
+// rule: S14 v1, S15 v1
+pub(crate) fn add_record(bytes: &mut Vec<u8>, before: u64, entry: Entry, last: bool) -> u64 {
+    let kind = match entry {
+        Entry { value: None, .. } => DEL,
+        Entry { end: None, .. } => PUT,
+        _ => PUT_UNTIL,
     };
+    let value = entry.value.unwrap_or_default();
     let from = bytes.len();
     bytes.extend([0; 8]);
     bytes.push(if last { kind | LAST } else { kind });
-    bytes.extend((key.len() as u16).to_le_bytes());
+    bytes.extend((entry.key.len() as u16).to_le_bytes());
     bytes.extend((value.len() as u32).to_le_bytes());
-    bytes.extend(key);
+    if let Some(end) = entry.end {
+        bytes.extend(end.to_le_bytes());
+    }
+    bytes.extend(entry.key);
     bytes.extend(value);
     let sum = checksum(before, &bytes[from + 8..]);
     bytes[from..from + 8].copy_from_slice(&sum.to_le_bytes());

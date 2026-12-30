@@ -20,7 +20,7 @@ fn shell(dir: &Path, line: &str) -> (Vec<u8>, i32) {
     answer(Command::new("sh").args(["-c", line, EXE]).arg(dir).stdin(Stdio::null()).output().unwrap())
 }
 
-// rule: S1 v1, S2 v1
+// rule: S1 v2, S2 v1
 #[test]
 fn a_load_that_is_killed() {
     let dir = tempdir().unwrap();
@@ -135,7 +135,7 @@ fn as_nobody(exe: &Path, dir: &Path, text: &str) -> (String, i32) {
     (String::from_utf8(out).unwrap(), code)
 }
 
-// rule: S1 v1
+// rule: S1 v2
 #[test]
 fn no_ok_if_the_name_of_the_folder_can_not_be_made_safe() {
     let home = tempdir().unwrap();

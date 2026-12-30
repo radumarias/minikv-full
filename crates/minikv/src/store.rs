@@ -4,15 +4,18 @@
 //! beginning of the file is written anew, says that they count, and is synced. `layout.rs` has the bytes, and
 //! `reading.rs` says what counts after a write that was cut short.
 
-use crate::layout::{add_record, Page, Place, PAGE, START};
+use crate::index::Index;
+use crate::layout::{add_record, Entry, Page, Place, PAGE, START};
 use crate::reading::{damaged, read, read_pages, value_at, Found};
-use std::collections::BTreeMap;
+use std::time::UNIX_EPOCH;
 use std::{fmt, io};
 
 /// The most bytes a key can have.
 pub const MAX_KEY: usize = 1024;
 /// The most bytes a value can have.
 pub const MAX_VALUE: usize = 1_000_000;
+/// The most seconds that a value can be given. The fewest is 1.
+pub const MAX_SECONDS: u64 = 1_000_000_000;
 
 pub(crate) const DATA: &str = "minikv.data";
 pub(crate) const NEW: &str = "minikv.new";
@@ -22,7 +25,7 @@ Copy or move the whole folder, and change nothing in it by hand.\n";
 /// About as many bytes are copied or written at once.
 const PIECE: usize = 1 << 20;
 
-/// One write.
+/// One write without a time.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Change {
     /// Store this value under this key, in place of an older one.
@@ -31,10 +34,19 @@ pub enum Change {
     Del(Vec<u8>),
 }
 
+/// One write, with a time or without.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Write {
+    /// A change without a time. What it puts stays for good.
+    Plain(Change),
+    /// Store this value under this key, in place of an older one, for that many seconds.
+    PutFor(Vec<u8>, Vec<u8>, u64),
+}
+
 /// Why a call was refused.
 #[derive(Debug)]
 pub enum Error {
-    /// A key or a value is too long, or a key is empty. Nothing changed.
+    /// A key or a value is too long, a key is empty, or the seconds are 0 or too many. Nothing changed.
     Limit(&'static str),
     /// A file isn't what was written.
     Damaged(String),
@@ -60,7 +72,7 @@ impl From<io::Error> for Error {
     }
 }
 
-/// One folder with files in it. The contract says what it promises when the power goes.
+/// One folder with files in it, and the clock. The contract says what it promises when the power goes.
 #[allow(clippy::len_without_is_empty)]
 pub trait Disk {
     /// How many bytes the file has, or nothing if there is no such file.
@@ -79,6 +91,10 @@ pub trait Disk {
     fn remove(&mut self, name: &str) -> io::Result<()>;
     /// The names of all files are safe from a loss of power.
     fn sync_folder(&mut self) -> io::Result<()>;
+    /// What the clock says: milliseconds since the start of 1970.
+    fn now(&self) -> u64 {
+        UNIX_EPOCH.elapsed().map_or(0, |since| since.as_millis() as u64)
+    }
 }
 
 /// The keys and values in one folder.
@@ -91,7 +107,10 @@ pub struct Store<D: Disk> {
     failed: bool,
 }
 
-// rule: S7 v1
+const LONG_VALUE: Error = Error::Limit("a value has at most 1,000,000 bytes");
+const MORE_SECONDS: u64 = MAX_SECONDS + 1;
+
+// rule: S7 v2
 pub(crate) fn check_key(key: &[u8]) -> Result<(), Error> {
     match key.len() {
         0 => Err(Error::Limit("a key has at least 1 byte")),
@@ -100,17 +119,44 @@ pub(crate) fn check_key(key: &[u8]) -> Result<(), Error> {
     }
 }
 
-// rule: S7 v1
+// rule: S7 v2
 pub(crate) fn check(change: &Change) -> Result<(), Error> {
     match change {
-        Change::Put(_, value) if value.len() > MAX_VALUE => Err(Error::Limit("a value has at most 1,000,000 bytes")),
+        Change::Put(_, value) if value.len() > MAX_VALUE => Err(LONG_VALUE),
         Change::Put(key, _) | Change::Del(key) => check_key(key),
+    }
+}
+
+// rule: S7 v2
+pub(crate) fn check_write(write: &Write) -> Result<(), Error> {
+    match write {
+        Write::Plain(change) => check(change),
+        Write::PutFor(_, _, 0 | MORE_SECONDS..) => Err(Error::Limit("SECONDS is a whole number from 1 to 1000000000, in digits")),
+        Write::PutFor(_, value, _) if value.len() > MAX_VALUE => Err(LONG_VALUE),
+        Write::PutFor(key, ..) => check_key(key),
+    }
+}
+
+/// The record of a change without a time.
+fn plain(change: &Change) -> Entry<'_> {
+    match change {
+        Change::Put(key, value) => Entry { key, value: Some(value), end: None },
+        Change::Del(key) => Entry { key, value: None, end: None },
+    }
+}
+
+/// The record of a write that is carried out now.
+// rule: S14 v1
+fn timed(write: &Write, now: u64) -> Entry<'_> {
+    match write {
+        Write::Plain(change) => plain(change),
+        Write::PutFor(key, value, seconds) => Entry { key, value: Some(value), end: Some(now.saturating_add(seconds * 1000)) },
     }
 }
 
 impl<D: Disk> Store<D> {
     /// Reads and checks everything, and makes it safe, because what is shown has to stay. Changes no file.
-    // rule: S1 v1, S8 v1
+    // rule: S1 v2, S8 v1
     pub fn open(disk: D) -> Result<Self, Error> {
         let mut store = Store { disk, found: Found::nothing(), settled: false, failed: false };
         store.look()?;
@@ -123,7 +169,14 @@ impl<D: Disk> Store<D> {
             self.disk.sync(DATA)?;
             self.disk.sync_folder()?;
         }
+        self.look_at_the_clock();
         Ok(())
+    }
+
+    /// From here on the store shows what is there at this moment.
+    // rule: S14 v1
+    fn look_at_the_clock(&mut self) {
+        self.found.index.forget_ended(self.disk.now());
     }
 
     /// The number of the last write.
@@ -133,23 +186,31 @@ impl<D: Disk> Store<D> {
     }
 
     /// The value of this key.
-    // rule: S4 v1
+    // rule: S4 v2
     pub fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, Error> {
         check_key(key)?;
-        self.found.index.get(key).map(|place| value_at(&self.disk, *place)).transpose()
+        self.found.index.get(key).map(|place| value_at(&self.disk, place)).transpose()
     }
 
     /// All keys, sorted by their bytes.
-    // rule: S4 v1
+    // rule: S4 v2
     pub fn keys(&self) -> Vec<Vec<u8>> {
-        self.found.index.keys().cloned().collect()
+        self.found.index.iter().map(|(key, _)| key.clone()).collect()
     }
 
     /// Carries out the changes and returns the number of the last one, once all of them are safe.
-    // rule: S1 v1, S3 v1
+    // rule: S1 v2, S3 v1
     pub fn write(&mut self, changes: &[Change]) -> Result<u64, Error> {
         changes.iter().try_for_each(check)?;
-        self.or_never_again(|store| store.add(changes))
+        self.or_never_again(|store| store.add(changes.iter().map(plain)))
+    }
+
+    /// The same as `write`, for writes that can have a time.
+    // rule: S1 v2, S3 v1, S14 v1
+    pub fn write_timed(&mut self, writes: &[Write]) -> Result<u64, Error> {
+        writes.iter().try_for_each(check_write)?;
+        let now = self.disk.now();
+        self.or_never_again(|store| store.add(writes.iter().map(|write| timed(write, now))))
     }
 
     /// Writes a new file with only what counts and puts it in the place of the old one.
@@ -157,6 +218,7 @@ impl<D: Disk> Store<D> {
     pub fn compact(&mut self) -> Result<u64, Error> {
         self.or_never_again(|store| {
             store.settle()?;
+            store.look_at_the_clock();
             store.replace(Self::write_new)
         })
     }
@@ -173,6 +235,7 @@ impl<D: Disk> Store<D> {
             if !same {
                 store.look()?;
             }
+            store.look_at_the_clock();
             Ok(store.number())
         })
         .map(|_| ())
@@ -189,19 +252,19 @@ impl<D: Disk> Store<D> {
         result
     }
 
-    // rule: S1 v1, S2 v1
-    fn add(&mut self, changes: &[Change]) -> Result<u64, Error> {
-        if changes.is_empty() {
+    // rule: S1 v2, S2 v1
+    fn add<'a>(&mut self, entries: impl ExactSizeIterator<Item = Entry<'a>> + Clone) -> Result<u64, Error> {
+        if entries.len() == 0 {
             return Ok(self.number());
         }
         self.settle()?;
         let old = self.found.now;
         let (mut now, mut bytes, mut places) = (old, vec![], vec![]);
-        for (n, change) in changes.iter().enumerate() {
+        for (n, entry) in entries.clone().enumerate() {
             let (at, from) = (now.end, bytes.len());
-            let sum = add_record(&mut bytes, now.sum, change, n + 1 == changes.len());
+            let sum = add_record(&mut bytes, now.sum, entry, n + 1 == entries.len());
             let len = bytes.len() - from;
-            places.push(Place { at, len, before: now.sum });
+            places.push(Place { at, len, before: now.sum, end: entry.end });
             now = Page { number: now.number + 1, end: at + len as u64, sum };
         }
         let written = self.disk.write(DATA, old.end, &bytes).and_then(|()| self.disk.sync(DATA));
@@ -212,18 +275,19 @@ impl<D: Disk> Store<D> {
         }
         self.turn_page(now)?;
         self.found.len = now.end;
-        for (change, place) in changes.iter().zip(places) {
-            match change {
-                Change::Put(key, _) => self.found.index.insert(key.clone(), place),
-                Change::Del(key) => self.found.index.remove(key),
-            };
+        for (entry, place) in entries.zip(places) {
+            match entry.value {
+                Some(_) => self.found.index.insert(entry.key.to_vec(), place),
+                None => self.found.index.remove(entry.key),
+            }
         }
         self.found.now = now;
+        self.look_at_the_clock();
         Ok(now.number)
     }
 
     /// Writes the older or the damaged page anew. The other one stays as it is, in case this one is cut short.
-    // rule: S1 v1, S2 v1
+    // rule: S1 v2, S2 v1
     fn turn_page(&mut self, page: Page) -> Result<(), Error> {
         let pages = self.found.pages.expect("only a store with a file writes pages");
         let which = usize::from(matches!(pages, [Some(first), second] if second.is_none_or(|s| s.number < first.number)));
@@ -247,7 +311,7 @@ impl<D: Disk> Store<D> {
     /// Before the first write: makes sure that what this store builds on is on the disk. An earlier program may have been
     /// killed or have failed after it wrote something, and a sync that went well since then proves nothing. So
     /// whatever got no `ok` for sure is written again.
-    // rule: S1 v1, S2 v1, S12 v1
+    // rule: S1 v2, S2 v1, S12 v1
     fn settle(&mut self) -> Result<(), Error> {
         if self.settled {
             return Ok(());
@@ -320,14 +384,14 @@ impl<D: Disk> Store<D> {
 
     /// A file with only what counts.
     fn write_new(&mut self) -> Result<Found, Error> {
-        let (mut now, mut index, mut bytes) = (Page { number: self.number(), ..Page::EMPTY }, BTreeMap::new(), vec![]);
+        let (mut now, mut index, mut bytes) = (Page { number: self.number(), ..Page::EMPTY }, Index::default(), vec![]);
         let mut written = START;
-        for (key, place) in &self.found.index {
+        for (key, place) in self.found.index.iter() {
             let (at, from) = (now.end, bytes.len());
-            let change = Change::Put(key.clone(), value_at(&self.disk, *place)?);
-            let sum = add_record(&mut bytes, now.sum, &change, false);
+            let value = value_at(&self.disk, *place)?;
+            let sum = add_record(&mut bytes, now.sum, Entry { key, value: Some(&value), end: place.end }, false);
             let len = bytes.len() - from;
-            index.insert(key.clone(), Place { at, len, before: now.sum });
+            index.insert(key.clone(), Place { at, len, before: now.sum, end: place.end });
             now = Page { end: at + len as u64, sum, ..now };
             if bytes.len() >= PIECE {
                 self.disk.write(NEW, written, &bytes)?;
@@ -356,7 +420,7 @@ impl<D: Disk> Store<D> {
         self.finish_new(now, self.found.index.clone())
     }
 
-    fn finish_new(&mut self, now: Page, index: BTreeMap<Vec<u8>, Place>) -> Result<Found, Error> {
+    fn finish_new(&mut self, now: Page, index: Index) -> Result<Found, Error> {
         self.disk.write(NEW, 0, &[now.to_bytes(0), now.to_bytes(1)].concat())?;
         self.disk.sync(NEW)?;
         Ok(Found::new(Some([Some(now); 2]), index, now, now.end))

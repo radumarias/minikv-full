@@ -8,9 +8,11 @@ flowchart TD
   commands --> lines[lines.rs: the lines of a load]
   commands --> folder[folder.rs: the real folder, and waiting for others]
   commands --> store[store.rs: open, get, write, compact]
+  store --> index[index.rs: where each value stands, and when it ends]
   store --> reading[reading.rs: what counts in the file]
   store --> layout[layout.rs: pages and records as bytes]
   reading --> layout
+  reading --> index
   layout --> checksum[checksum.rs]
   store -. uses a Disk .-> folder
   store -. uses a Disk .-> sim[testkit: a disk that fails on purpose]
@@ -29,6 +31,12 @@ So at any moment either both pages are whole, or one is being written, and then 
 
 It takes what stdin has, at most about 1 MB at once, and carries out all whole lines in it as one write. It holds the lock only for that, and not while it prints or waits. After each wait it looks whether the file has changed.
 
+## A key that ends
+
+The moment of the end stands in the record of the `put`, so it is written, checked and copied together with the value. Nothing happens on the disk when it comes. A write looks at the clock (`Disk::now`) when it begins, and that decides when its values end. The store also looks at the clock when it is opened, in `refresh`, `compact` and after a write, and takes what has ended out of its index then. In between, `get` and `keys` show the same moment, and that is why a `scan` never finds a key without its value. The index holds only the last write of each key, so an older value can't come back. `compact` writes what is in the index.
+
+A record without an end looks as it did before there were ends. So the files change only for who uses them.
+
 ## How it is tested
 
 | Where | What |
@@ -36,4 +44,5 @@ It takes what stdin has, at most about 1 MB at once, and carries out all whole l
 | `crates/minikv/tests/calls.rs`, `like_reference.rs` | the calls and the program, by example and against `crates/reference` |
 | `simulated.rs`, `crates/testkit`, `dst` | kills, errors and losses of power at every call, and in long random stories |
 | `damage.rs`, `fuzz/fuzz_targets/damage.rs` | every byte changed, every length, and several blows at once |
+| `ends.rs`, `crates/minikv/tests/old` | keys that end, with a clock that the test moves and with the real one, and a store that the version before wrote |
 | `commands.rs`, `trouble.rs`, `speed.rs` | the real program: what it prints, `kill -9`, ten at once, a full disk, a hundred thousand keys |

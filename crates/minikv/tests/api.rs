@@ -6,14 +6,21 @@
 #![cfg(not(loom))]
 
 mod store {
-    use minikv::store::{Change, Disk, Error, Store, MAX_KEY, MAX_VALUE};
+    use minikv::store::{Change, Disk, Error, Store, Write, MAX_KEY, MAX_SECONDS, MAX_VALUE};
 
     const _: () = assert!(MAX_KEY == 1024);
     const _: () = assert!(MAX_VALUE == 1_000_000);
+    const _: () = assert!(MAX_SECONDS == 1_000_000_000);
     fn _change_is_one_of(x: Change) {
         match x {
             Change::Put(x0, x1) => { let _: Vec<u8> = x0; let _: Vec<u8> = x1; }
             Change::Del(x0) => { let _: Vec<u8> = x0; }
+        }
+    }
+    fn _write_is_one_of(x: Write) {
+        match x {
+            Write::Plain(x0) => { let _: Change = x0; }
+            Write::PutFor(x0, x1, x2) => { let _: Vec<u8> = x0; let _: Vec<u8> = x1; let _: u64 = x2; }
         }
     }
     fn _error_can() {
@@ -33,6 +40,7 @@ mod store {
         let _: fn(&Store<D>, &[u8]) -> Result<Option<Vec<u8>>, Error> = Store::<D>::get;
         let _: fn(&Store<D>) -> Vec<Vec<u8>> = Store::<D>::keys;
         let _: fn(&mut Store<D>, &[Change]) -> Result<u64, Error> = Store::<D>::write;
+        let _: fn(&mut Store<D>, &[Write]) -> Result<u64, Error> = Store::<D>::write_timed;
         let _: fn(&mut Store<D>) -> Result<u64, Error> = Store::<D>::compact;
         let _: fn(&mut Store<D>) -> Result<(), Error> = Store::<D>::refresh;
     }
@@ -45,5 +53,6 @@ mod store {
         let _: fn(&mut T, &str, &str) -> std::io::Result<()> = T::rename;
         let _: fn(&mut T, &str) -> std::io::Result<()> = T::remove;
         let _: fn(&mut T) -> std::io::Result<()> = T::sync_folder;
+        let _: fn(&T) -> u64 = T::now;
     }
 }

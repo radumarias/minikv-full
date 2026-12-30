@@ -3,7 +3,7 @@
 
 use arbitrary::Arbitrary;
 use libfuzzer_sys::fuzz_target;
-use minikv::store::{Change, Error, Store};
+use minikv::store::{Change, Error, Store, Write};
 use testkit::SimDisk;
 
 #[derive(Arbitrary, Debug)]
@@ -11,6 +11,7 @@ struct Input {
     /// In place of the whole file.
     anything: Option<Vec<u8>>,
     writes: u8,
+    timed: bool,
     compact: bool,
     changed: Vec<(u16, u8)>,
     cut: Option<u16>,
@@ -22,6 +23,11 @@ fuzz_target!(|input: Input| {
     let mut store = Store::open(disk.clone()).unwrap();
     for n in 0..=input.writes % 6 {
         store.write(&[Change::Put(vec![b'a' + n % 3], vec![n; usize::from(n) * 7]), Change::Del(vec![b'b'])]).unwrap();
+    }
+    if input.timed {
+        store.write_timed(&[Write::PutFor(b"a".to_vec(), b"for a while".to_vec(), 1), Write::PutFor(b"t".to_vec(), vec![7; 9], 2)]).unwrap();
+        disk.wait(1000);
+        store.refresh().unwrap();
     }
     if input.compact {
         store.compact().unwrap();

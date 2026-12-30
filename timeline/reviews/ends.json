@@ -1,0 +1,18 @@
+{
+ "commit": "274b935234d078f813f4e9ce22839fce925a8aad",
+ "risk": "medium",
+ "why_risk": "A new kind of record in the file with the data, and what was one map is now looked at together with the clock. The rest of the layout and the order of the writes stayed. It is simulated with kills, losses of power and a clock that moves, and files without a time are the same as before, byte by byte. No flag can take back a file that has such a record in it.",
+ "criticality": "high",
+ "why_criticality": "It is the code that reads and writes the user's data, and it takes keys away by itself. A mistake could take one away too early or for good.",
+ "findings": [
+  "The first build could not be merged: scripts/review-gate.py from main stopped with an error, because it reads the changes in the tests as text and crates/minikv/tests/old/minikv.data was binary. The first review missed that: the gate was tried only at the very end, and the record was handed over before its error was read. The author found it and keeps the same bytes as digits now, which was compared byte by byte. No file of the program changed since f8c3563.",
+  "For information: the gate itself still stops with an error if somebody puts a file that isn't text among the tests. It fails on the safe side, nothing gets in because of it. It would be an issue of its own.",
+  "No mistake found in the program. All 33 hidden tests of issue 2 and all 43 of issue 1 pass, and complexity, rules, lint and all ordinary tests are green.",
+  "Tried by hand: a store with a key that has a time, given to the version before. Every command, load included, ends with 3, says that minikv.data is damaged, and changes no byte. After the keys had ended and a compact by this version, the older one went on with the store. That is what the contract says.",
+  "Read in the code, because no test can see it: the time of a value is taken after the program has its turn and has read the file, so waiting for others uses none of it up.",
+  "For information, low: a line of a load with a time may have any number of zeros in front of the SECONDS, as the person decided. So input that never stops sending zeros there is read until the memory is full (lines.rs, is_too_long, and it is in docs/CHOICES.md). Everything else that is too long is still told early.",
+  "Compared with the brief, the contract promises nothing less. Accepted texts that changed in this branch under the role human: human/contracts/store.md at page version 2 with S1, S4, S5 and S7 at version 2 and the new S14 and S15, store.toml, CONTRACTS.md, human/changes/0002-ends.md, human/rules.json, human/sources/simulated.json and README.md, human/acceptance/COMMITMENT.md, and human/acceptance/0001-store.rs, where only the comments that name versions differ. INTERFACE.md changed too."
+ ],
+ "person_needed": true,
+ "why_person": "It changes the code for the user's data and what stands in the file, and the version before can't read a store in which a key has a time."
+}
