@@ -8,12 +8,12 @@ use std::io::{self, BufRead, BufReader, BufWriter, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// A node has at most so many clients.
 const SEATS: usize = 500;
-/// Nobody loses the seat who was quiet for less than that, in milliseconds.
-const QUIET: u64 = 10_000;
+/// Nobody loses the seat who was quiet for less than that.
+const QUIET: Duration = Duration::from_secs(10);
 /// Lines and answers of one client that wait here may take about so many bytes together.
 const ROOM: usize = 1_000_000;
 /// Nobody knows how long the value for a `get` will be, so it takes that much.
@@ -33,13 +33,24 @@ struct Client {
     changed: Condvar,
 }
 
-#[derive(Default)]
 struct State {
     /// The bytes of all lines that were not answered yet, more or less.
     used: usize,
     closed: bool,
-    /// When it said something last, or got an answer.
-    active: u64,
+    /// When it said something last, or got an answer. Milliseconds would be too rough: many clients do that in the same one.
+    active: Instant,
+}
+
+impl State {
+    fn new() -> Self {
+        State { used: 0, closed: false, active: Instant::now() }
+    }
+
+    /// Since when it is quiet, if that is long enough for it to lose the seat.
+    // rule: N8 v1
+    fn quiet_since(&self, now: Instant) -> Option<Instant> {
+        (self.used == 0 && now.saturating_duration_since(self.active) >= QUIET).then_some(self.active)
+    }
 }
 
 impl Client {
@@ -54,15 +65,15 @@ impl Client {
         !state.closed
     }
 
-    fn leave(&self, bytes: usize, now: u64) {
+    fn leave(&self, bytes: usize) {
         let mut state = get(&self.state);
         state.used -= bytes;
-        state.active = now;
+        state.active = Instant::now();
         self.changed.notify_all();
     }
 
-    fn is_active(&self, now: u64) {
-        get(&self.state).active = now;
+    fn is_active(&self) {
+        get(&self.state).active = Instant::now();
     }
 
     fn close(&self) {
@@ -152,8 +163,7 @@ impl Doors {
                 std::thread::sleep(Duration::from_millis(50));
                 continue;
             };
-            let state = Mutex::new(State { active: self.shared.now(), ..State::default() });
-            let client = Arc::new(Client { stream, state, changed: Condvar::new() });
+            let client = Arc::new(Client { stream, state: Mutex::new(State::new()), changed: Condvar::new() });
             let doors = self.clone();
             // Without a thread for it, the connection is closed.
             let _ = std::thread::Builder::new().stack_size(STACK).spawn(move || {
@@ -174,7 +184,7 @@ impl Doors {
             client.stream.set_read_timeout(Some(Duration::from_secs(2)))?;
         }
         let mut input = BufReader::with_capacity(1 << 16, &client.stream);
-        let first = next_line(&mut input, || client.is_active(self.shared.now()))?;
+        let first = next_line(&mut input, || client.is_active())?;
         let hello = match &first {
             Some(Line::Whole(line)) => line.strip_prefix(HELLO.as_bytes()),
             _ => None,
@@ -202,9 +212,8 @@ impl Doors {
     fn sit_down(&self, client: &Arc<Client>) -> bool {
         let mut clients = get(&self.clients);
         if clients.len() >= SEATS {
-            let now = self.shared.now();
-            let since = |c: &Arc<Client>| Some(get(&c.state)).filter(|s| s.used == 0 && s.active + QUIET <= now).map(|s| s.active);
-            let quiet = (0..clients.len()).filter_map(|n| since(&clients[n]).map(|at| (at, n))).min();
+            let now = Instant::now();
+            let quiet = (0..clients.len()).filter_map(|n| get(&clients[n].state).quiet_since(now).map(|at| (at, n))).min();
             let Some((_, n)) = quiet else { return false };
             clients.swap_remove(n).close();
         }
@@ -241,9 +250,9 @@ impl Doors {
     fn listen_to_client(&self, first: Option<Line>, client: &Arc<Client>, input: &mut impl BufRead) -> io::Result<()> {
         let (to, answers) = channel();
         let writer = {
-            let (client, shared) = (client.clone(), self.shared.clone());
+            let client = client.clone();
             std::thread::Builder::new().stack_size(STACK).spawn(move || {
-                let _ = write_answers(&client, &shared, &answers);
+                let _ = write_answers(&client, &answers);
                 client.close();
             })?
         };
@@ -264,7 +273,7 @@ impl Doors {
                 Line::TooLong => answers.send(b"error the line is too long".to_vec()),
             }
             // If the connection breaks, what came before is still carried out.
-            next = next_line(input, || client.is_active(self.shared.now())).unwrap_or(None);
+            next = next_line(input, || client.is_active()).unwrap_or(None);
         }
         let _ = to.send(Answer::Last(place));
         drop(to);
@@ -275,7 +284,7 @@ impl Doors {
 
 /// Writes the answers in the order of the lines, until the last one.
 // rule: N4 v1
-fn write_answers(client: &Client, shared: &Shared, answers: &Receiver<Answer>) -> io::Result<()> {
+fn write_answers(client: &Client, answers: &Receiver<Answer>) -> io::Result<()> {
     let mut out = BufWriter::with_capacity(1 << 16, &client.stream);
     let (mut next, mut last) = (0, u64::MAX);
     let mut early = BTreeMap::new();
@@ -298,7 +307,7 @@ fn write_answers(client: &Client, shared: &Shared, answers: &Receiver<Answer>) -
             out.write_all(&text)?;
             out.write_all(b"\n")?;
             next += 1;
-            client.leave(bytes, shared.now());
+            client.leave(bytes);
         }
     }
     out.flush()
@@ -307,6 +316,18 @@ fn write_answers(client: &Client, shared: &Shared, answers: &Receiver<Answer>) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // rule: N8 v1
+    #[test]
+    fn who_is_quiet_long_enough() {
+        let start = Instant::now();
+        let state = |used, active| State { used, closed: false, active };
+        assert_eq!(state(0, start).quiet_since(start + QUIET), Some(start));
+        assert_eq!(state(1, start).quiet_since(start + QUIET), None, "it waits for an answer");
+        let later = start + Duration::from_nanos(1);
+        assert_eq!(state(0, later).quiet_since(start + QUIET), None);
+        assert!(state(0, start).quiet_since(later + QUIET) < state(0, later).quiet_since(later + QUIET), "one is quiet for longer");
+    }
 
     // rule: N4 v1, N8 v1
     #[test]

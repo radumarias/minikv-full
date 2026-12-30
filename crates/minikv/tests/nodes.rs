@@ -481,7 +481,11 @@ fn damaged_files_end_a_node() {
     group.kill(n);
     let file = group.dir(n).join("minikv.node");
     let good = std::fs::read(&file).unwrap();
-    for place in [9, good.len() / 2, good.len() - 1] {
+    let all = say(&group.dir(n), "scan");
+    // The file has two pages of 4096 bytes in front, and the one with the higher number counts.
+    let number = |page: usize| u64::from_le_bytes(good[page + 8..page + 16].try_into().unwrap());
+    let (older, newer) = if number(0) < number(4096) { (0, 4096) } else { (4096, 0) };
+    for place in [older + 9, good.len() / 2, good.len() - 1] {
         let mut bad = good.clone();
         bad[place] ^= 1;
         std::fs::write(&file, &bad).unwrap();
@@ -493,6 +497,14 @@ fn damaged_files_end_a_node() {
     std::fs::remove_file(&file).unwrap();
     assert_eq!(ends(group.run(n, &n.to_string(), &group.list.join(","))), (3, String::new()));
     all_are_there(&group, 200);
+    // For the newer page the rest of the file makes up with certainty.
+    let mut bad = good.clone();
+    bad[newer + 9] ^= 1;
+    std::fs::write(&file, &bad).unwrap();
+    group.start(n);
+    sleep(seconds(1));
+    group.kill(n);
+    assert_eq!(say(&group.dir(n), "scan"), all);
     // And one whose file goes away while it runs.
     std::fs::write(&file, &good).unwrap();
     group.start(n);
