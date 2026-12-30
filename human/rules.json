@@ -83,6 +83,10 @@
   "v4": {
    "hash": "0d3abfbf8973cc60",
    "source": "backup-yes"
+  },
+  "v5": {
+   "hash": "c6ecc85dae009d4e",
+   "source": "count-yes"
   }
  },
  "N10": {
@@ -321,6 +325,12 @@
    "source": "backup-yes"
   }
  },
+ "S26": {
+  "v1": {
+   "hash": "a2d6bd5c2b503812",
+   "source": "count-yes"
+  }
+ },
  "CONTRACTS.md": {
   "v1": {
    "hash": "037c26f103e0a78d",
@@ -361,6 +371,10 @@
   "v10": {
    "hash": "6b94c0173f3db877",
    "source": "backup-yes"
+  },
+  "v11": {
+   "hash": "58ee130cfc72bda6",
+   "source": "count-yes"
   }
  },
  "nodes.md": {
@@ -383,6 +397,10 @@
   "v5": {
    "hash": "94e2e536ec16d030",
    "source": "backup-yes"
+  },
+  "v6": {
+   "hash": "da4a458fd089cef9",
+   "source": "count-yes"
   }
  },
  "store.md": {
@@ -417,6 +435,10 @@
   "v8": {
    "hash": "d9b0348c180178a0",
    "source": "backup-yes"
+  },
+  "v9": {
+   "hash": "3bcaebf49f353a1a",
+   "source": "count-yes"
   }
  }
 }
