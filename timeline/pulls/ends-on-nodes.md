@@ -23,6 +23,6 @@ The search for an order had to learn that a value which nobody saw can have ende
 
 **What it costs.** The first answer after the end of a key takes as long as a `put`. Who uses no times pays nothing, but for 8 bytes of memory for each key.
 
-**Failed attempts:** 0.
+**Failed attempts:** 1. In the first one two older hidden tests were red, which still wanted an `error` for a line with a time. The person had decided that they change (clash 5), and their new version wasn't there yet. `stories_of_groups` was red, too: a check in it, new with this change, wants to see more than 100 swaps that came after a value had ended, and there were 98. The check stayed, and one story out of four has only few writes now, so that there is time for keys to end. That makes 170.
 
 **Undo:** the word `ttl` in a line is the switch, and it got `error` before. Once such a line was stored, the versions before this one call the folder of the node damaged and change nothing. A `scan` in the folder of a stopped node and a `load` into another store take everything back but the times.

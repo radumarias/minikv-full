@@ -179,7 +179,8 @@ pub fn group_story(seed: u64) -> Result<GroupTold, String> {
         success: 0,
         whole: None,
         met: false,
-        writes: [2, 2, 12][random.below(3) as usize],
+        // With few of them there is time for keys to end.
+        writes: [2, 2, 12, 60][random.below(4) as usize],
         told: GroupTold::default(),
         random,
     };
