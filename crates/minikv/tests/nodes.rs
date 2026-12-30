@@ -320,8 +320,8 @@ fn a_node_takes_no_seat() {
     // Nobody else connects, because that one would push somebody out.
     let answers: Vec<_> = all.iter_mut().map(|client| client.ask("get a").unwrap()).collect();
     assert!(answers.iter().all(|a| *a == answers[0]));
-    let there = if answers[0] == "none" { 0 } else { 1 };
-    assert_eq!(group.ask(there, "get a").unwrap(), "none");
+    // All seats are still taken at node 0, so only node 1 can be asked over a new connection.
+    assert!(answers[0] == "none" || group.ask(1, "get a").unwrap() == "none", "the two don't work together");
 }
 
 // rule: N8 v1
