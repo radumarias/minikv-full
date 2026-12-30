@@ -503,7 +503,12 @@ fn as_much_room_as_the_file() {
     assert!(matches!(Store::repair(lived.disk.clone()), Err(Error::Io(_))));
     assert_eq!(lived.disk.everything(), before);
     lived.disk.set_room(Some(lived.disk.size() + len));
+    let copied = copy(&lived.disk);
     assert_eq!(Store::repair(lived.disk.clone()).unwrap().0.number(), 9);
+    // Where a file has only one name, the copy takes as much again.
+    copied.set_room(Some(copied.size() + len + 1000));
+    assert!(matches!(Store::repair(OneName(copied.clone())), Err(Error::Io(_))));
+    assert_eq!(copied.everything(), before);
 }
 
 /// A disk on which a file can't have two names.
