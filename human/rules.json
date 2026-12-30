@@ -103,6 +103,22 @@
   "v1": {
    "hash": "8925f91cd83f316c",
    "source": "ends-yes"
+  },
+  "v2": {
+   "hash": "a0fa7ab25ed2cc76",
+   "source": "batch-yes"
+  }
+ },
+ "S16": {
+  "v1": {
+   "hash": "d4601229a9f2257f",
+   "source": "batch-yes"
+  }
+ },
+ "S17": {
+  "v1": {
+   "hash": "df3ae7f8bc2a0f5a",
+   "source": "batch-yes"
   }
  },
  "CONTRACTS.md": {
@@ -117,6 +133,10 @@
   "v3": {
    "hash": "81e65b028f7b7e1b",
    "source": "ends-yes"
+  },
+  "v4": {
+   "hash": "6e5ebb0e6f8d759c",
+   "source": "batch-yes"
   }
  },
  "store.md": {
@@ -127,6 +147,10 @@
   "v2": {
    "hash": "01bbd30ca171b362",
    "source": "ends-yes"
+  },
+  "v3": {
+   "hash": "67c2d0abee8d13b7",
+   "source": "batch-yes"
   }
  }
 }

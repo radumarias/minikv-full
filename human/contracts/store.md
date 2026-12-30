@@ -2,11 +2,11 @@
 
 # Store
 
-Page version 2. Part of the [contracts](CONTRACTS.md). Builds on nothing.
+Page version 3. Part of the [contracts](CONTRACTS.md). Builds on nothing.
 
 ## 1. Goal
 
-Keeps keys and values on the disk for somebody's own scripts. What was answered with `ok` is there, whatever happens to the program or the power. A damaged file is told, and never answered from. A value can be stored for some time only, and then it is gone by itself.
+Keeps keys and values on the disk for somebody's own scripts. What was answered with `ok` is there, whatever happens to the program or the power. A damaged file is told, and never answered from. A value can be stored for some time only, and then it is gone by itself. Several changes can be made at once, all of them or none.
 
 ## 2. Models and calls
 
@@ -25,6 +25,7 @@ classDiagram
     keys()
     write(some changes, in their order)
     write_timed(some writes, in their order)
+    write_batch(some writes, in their order)
     compact()
     refresh()
   }
@@ -107,6 +108,7 @@ classDiagram
 | `Store.keys` | nothing | all keys for which `get` finds a value, sorted by their bytes | none | `bread`, then `milk` |
 | `Store.write` | some changes, in their order | the number of the last one, once all of them are safe on the disk. If the power goes before that, the first ones may be there and the rest not, but none by halves | Limit, Damaged, Io | put `milk` `2`, then del `bread`, in a new store: 2 |
 | `Store.write_timed` | some writes, in their order | the same as `write`. The time of each value begins at the moment of this call | Limit, Damaged, Io | put `session` `anna` for 1800 seconds, then del `bread`, in a new store: 2 |
+| `Store.write_batch` | some writes, in their order | the same as `write_timed`, but if the power goes before that, or something fails, all of them are there or none. With no writes it is the number of the last write, and nothing changes | Limit, Damaged, Io | del `old:7`, then put `new:7` `anna`, in a store with the number 5: 7 |
 | `Store.compact` | nothing | the number of the last write, which stays as it is, once the smaller file is safe on the disk. Keys that have ended are not in it | Damaged, Io | after 1000 writes of the same key: 1000, and the file holds that key once |
 | `Store.refresh` | nothing | nothing. The store has caught up with the clock, and with what another program wrote into the folder in the meantime | Damaged, Io | `load` waits for its next line, someone else puts `eggs`, `load` goes on: it knows `eggs` |
 | `Disk.len` | a file name | how many bytes the file has, or nothing if there is no such file | what the system says | `minikv.data`: 8230 |
@@ -128,6 +130,7 @@ classDiagram
 | `minikv <dir> scan` | for each key a line with the key, a tab and the value, sorted by the bytes of the keys. Exit code 0 | `bread`, tab, `3`, then `milk`, tab, `2` |
 | `minikv <dir> compact` | `ok N` with the number of the last write. Exit code 0 | `minikv shop compact` after five writes prints `ok 5` |
 | `minikv <dir> load` | for each line of stdin (`put K V`, `put K V ttl SECONDS`, `del K` or `compact`) `ok N`, before it waits for the next line. Exit code 0 | the lines `put milk 2` and `del bread` in a new store print `ok 1` and `ok 2` |
+| `minikv <dir> batch` | one line `ok N`, once all lines of stdin (`put K V`, `put K V ttl SECONDS` or `del K`) are safe on the disk together. N is the number of the last one. Exit code 0. Nothing, and exit code 2, if one line is wrong | the lines `del old:7` and `put new:7 anna` in a store with the number 5 print `ok 7` |
 
 <!-- end of the generated part -->
 
@@ -147,7 +150,11 @@ classDiagram
 * <a id="s13"></a>**S13 v1 Nothing else is printed.** Stdout holds the answers of the table above and nothing else. When the exit code is 0 or 1, stderr stays empty. There are no colors, no version command and no help command: `--help` is typed wrong, like any other unknown word, and the message on stderr then says how to type it.
 * <a id="s14"></a>**S14 v1 A key can end by itself.** After `put K V ttl SECONDS` the key is there until that many seconds have passed since the write was carried out, and from then on it is gone for every command, as if somebody had said `del K` at that moment: `get` doesn't find it, `scan` leaves it out, and an older value under the same key doesn't come back. The clock of the computer counts, also while no program runs or the computer is off. That a key ends is no write: the number stays as it is. Only the last write of a key says when it ends. So a `put` without `ttl` stays for good, and one with `ttl` starts anew. `get`, `scan`, `compact` and a restart don't make the time longer or shorter. Keys without a time are never touched by any of this. A key that has ended takes no room any more after the next `compact`.
   *Depends on:* [S4 v2](#s4)
-* <a id="s15"></a>**S15 v1 What was stored before stays.** A store that the version before this one has written reads the same as it did there, none of its keys ends by itself, and every command works on it. As long as nothing was put with `ttl`, the files are the same as the ones that the version before writes, so that version can go on with them.
+* <a id="s15"></a>**S15 v2 What was stored before stays.** A store that an earlier version has written reads the same as it did there, also if that version was killed in the middle of a write. None of its keys ends by itself unless it was put with `ttl`, and every command works on it. As long as nobody used `ttl` or a `batch` with more than one line, the files are the same as the ones that the first version writes, so that every version can go on with them.
+* <a id="s16"></a>**S16 v1 A batch is all or nothing.** Every line of a `batch` is a write with a number of its own, in the order of the lines, and `ok N` has the number of the last one. After an `ok` all of them are there. After a kill, a loss of power, a disk that fails or any other trouble, either all of them are there or none, and the same holds for what any other command finds while a `batch` is carried out: each command, and each line of a `load`, goes by a moment before all of the lines or after all of them. If none are there, the numbers go on as if there had been no `batch`.
+  *Depends on:* [S1 v2](#s1), [S2 v1](#s2), [S3 v1](#s3)
+* <a id="s17"></a>**S17 v1 A batch begins when it is known in full.** `batch` reads its lines from stdin and carries out nothing before stdin has ended. Until then it holds up nobody, and makes no folder and no file. A line is `put K V`, `put K V ttl SECONDS` or `del K`, exactly as in a `load` ([S5](#s5)), and the last one counts also without a line feed at its end. If one line is anything else, also `compact` or an empty line, nothing is carried out or made, the exit code is 2, and the message on stderr has the number of the first wrong line, counted from 1. Up to 1,000 lines with 1,000,000 bytes in all always work. More than 100,000 lines, or more than 100,000,000 bytes, are refused with exit code 2 like a wrong line. If stdin can't be read to its end, the exit code is 3 and nothing is carried out. Without any line it prints `ok N` with the number of the last write and changes no key and no number.
+  *Depends on:* [S5 v2](#s5)
 
 ## 4. Constraints
 
@@ -155,21 +162,22 @@ classDiagram
 * A new store appears in one step: `minikv.data` is made whole under the name `minikv.new`, and gets its real name once it is safe. Then comes `minikv.txt`, and only when that is safe too, the first `ok`. So if `minikv.txt` is there and `minikv.data` is not, then `minikv.data` was lost, and that is damage. If only `minikv.txt` is missing, the next write makes it again.
 * `minikv.data` starts with two pages of 4096 bytes. Each says the number of the last write, where the data ends, and a checksum. They are written in turn, so a loss of power can spoil only one of them. After them comes one record behind the other. The checksum of a record covers the record and everything before it.
 * A write waits for the disk twice: first the record, then the page that says that it counts. That is how a write that was cut short can be told from a damaged one.
-* Behind the end that the newest page names there can only be what a write left that was cut short. Records there that are whole and match everything before them count. The rest doesn't, and the next write replaces it.
+* Behind the end that the newest page names there can only be what a write left that was cut short. Records there that are whole and match everything before them count, but those of a `batch` only if all of them are there. The rest doesn't count, and the next write replaces it.
 * If one of the two pages is damaged, there has to be at least one such record behind the end that the other page names, and nothing else. Then the store is complete, because the record was safe before the page was touched. If there is none, it is damage.
 * Every command makes what it found safe before it answers, the names of the files too. The first write of a command, and of a `load` after each wait, doesn't rely on that: it writes again whatever an earlier write may have left there without its `ok`, and only then adds its own.
 * Every command reads and checks the whole file. All keys have to fit into memory, but not the values.
-* One command, and one line of a `load`, goes by one moment. It is taken once the command has its turn and has read the file, so waiting for others uses up no time of the value. A `scan` whose answer is read slowly still shows what was there at that moment. Lines of a `load` that came together may go by the same moment.
+* One command, and one line of a `load`, goes by one moment. It is taken once the command has its turn and has read the file, so waiting for others uses up no time of the value. A `scan` whose answer is read slowly still shows what was there at that moment. Lines of a `load` that came together may go by the same moment, and all lines of a `batch` do: their times begin once stdin has ended and it is their turn.
 * What is stored is the moment of the end, in milliseconds since the start of 1970, and not how long it takes until then. If somebody sets the clock of the computer forward, keys end earlier. If somebody sets it back, they end later, and one that was gone can be there again until its time comes once more. If somebody says `compact` while the clock is wrong, what is gone by that clock is gone for good. More is not promised for a clock that is wrong or was changed. But an older value never comes back, and a key without a time is never touched.
 * `minikv.data` only grows until somebody says `compact`. A key that has ended still takes its room until then. That needs room for the new file beside the old one.
-* The first `put`, `del`, `load` or `compact` also makes the folders above `<dir>` if they are missing. `load` makes the folder even if no line comes.
+* The first `put`, `del`, `load` or `compact` also makes the folders above `<dir>` if they are missing, and so does the first `batch` that has no wrong line. `load` makes the folder even if no line comes. Whether a `batch` without any line makes it is left open.
 * A line for `load` ends with a line feed, and nothing else is taken off: a carriage return is part of the value. The last line may end without one. `put K` without a space behind K is wrong, `put K ` with nothing behind the space stores an empty value. An empty line is wrong.
-* If an answer can't be written to stdout, because the reader has gone or a disk is full, the program stops with exit code 3. `load` carries out no further lines then. If stdout was closed before the start (`>&-`), nobody wants to see the answers: everything goes on as usual, with the usual exit codes.
+* If an answer can't be written to stdout, because the reader has gone or a disk is full, the program stops with exit code 3. `load` carries out no further lines then. A `batch` whose `ok` can't be written has been carried out. If a `batch` has a wrong line and there is trouble with the store as well, the exit code may be 2 or 3. If stdout was closed before the start (`>&-`), nobody wants to see the answers: everything goes on as usual, with the usual exit codes.
 * What a **Disk** promises, and all the store may rely on: after a loss of power, everything is there that was written before the last `sync` of that file that went well. Bytes that were written or cut off after it may be old, new or anything else, each on its own, and the file may have any length between. After a `sync` that failed, a later one doesn't make up for it: bytes from before the failure have to be written again. A new, renamed or removed name may be back to what it was at the last `sync_folder` that went well, but never names half of a file. A `sync_folder` that goes well makes all names safe, also after one that failed.
-* After `Io` from `write`, `write_timed`, `compact` or `refresh`, this `Store` refuses everything else but `get`, `keys` and `number`. A new `open` goes on.
-* There is no flag to switch this off. The store was the first version, and nothing existed that it could break. For keys that end, the word `ttl` is the switch: who doesn't use it gets the same answers and the same files as before, but for lines of a `load` whose value ends with ` ttl ` and digits.
+* After `Io` from `write`, `write_timed`, `write_batch`, `compact` or `refresh`, this `Store` refuses everything else but `get`, `keys` and `number`. A new `open` goes on.
+* There is no flag to switch this off. For `batch` the command is the switch: who doesn't use it gets the same answers and the same files as before. The store was the first version, and nothing existed that it could break. For keys that end, the word `ttl` is the switch: who doesn't use it gets the same answers and the same files as before, but for lines of a `load` whose value ends with ` ttl ` and digits.
 * The layout of `minikv.data` has a version in it. A later program can read these files, or says that it can't.
-* A `put` with `ttl` is a new kind of record, and all else in the layout stays. The version before this one doesn't know that kind: it says that the file is damaged, with exit code 3, and changes nothing. Only a first such `put` that was cut short before its `ok` can go unnoticed there, and is dropped then by the next write of the older version. After all such keys have ended or were replaced or deleted, a `compact` by this version makes a file that the older one reads again.
+* A `put` with `ttl` is a new kind of record, and all else in the layout stays. The first version doesn't know that kind: it says that the file is damaged, with exit code 3, and changes nothing. Only a first such `put` that was cut short before its `ok` can go unnoticed there, and is dropped then by the next write of that version. After all such keys have ended or were replaced or deleted, a `compact` by this version makes a file that the first one reads again.
+* The records of a `batch` say that they belong together, all but the last one. The versions without `batch` don't know such records: they say that the file is damaged, with exit code 3, and change nothing. A `batch` that was cut short before its `ok` can go unnoticed there, but is never there by halves. After a `compact` by this version nothing of that is left in the file. A `batch` with one line leaves the same as a single `put` or `del`.
 
 ## 5. When things fail
 
@@ -188,3 +196,5 @@ classDiagram
 * Values with a line break and keys with a space in `load`. A value that ends with a space, `ttl`, a space and digits, and stays for good: a `load` can't store it, the command can.
 * Showing when a key ends, or changing that without a new `put`. `scan` shows nothing of it, so a store that is loaded from the `scan` of another one has lost all times.
 * Telling whether the clock of the computer is right.
+* Two commands that see the same moment. Between a `get` of one key and a `get` of another one, somebody's `batch` can be carried out. A single `scan` shows all of a `batch` or nothing of it.
+* Noticing that the program that writes the lines of a `batch` stopped too early. Where stdin ends, the `batch` ends.

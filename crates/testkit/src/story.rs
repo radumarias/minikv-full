@@ -3,7 +3,7 @@
 
 use crate::{Fault, Random, SimDisk};
 use minikv::store::{Change, Disk, Error, Store, Write};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What happened in a story.
 #[derive(Debug, Default, Clone, Copy)]
@@ -19,6 +19,8 @@ struct Story {
     random: Random,
     /// Every write that may be there, in order, and what the clock said at that moment.
     history: Vec<(Write, u64)>,
+    /// The numbers with which a batch would be there by halves.
+    halves: BTreeSet<usize>,
     /// As many of them got their `ok`, so they have to be there.
     safe: usize,
     /// As many were seen in the store. They have to stay too, unless the disk has an error: a write that never got its
@@ -44,12 +46,13 @@ fn after(writes: &[(Write, u64)], now: u64) -> BTreeMap<Vec<u8>, Vec<u8>> {
 }
 
 /// Tells the story of this seed. The error says what was wrong with the store.
-// rule: S1 v2, S2 v1, S3 v1, S6 v1, S12 v1, S14 v1
+// rule: S1 v2, S2 v1, S3 v1, S6 v1, S12 v1, S14 v1, S16 v1
 pub fn story(seed: u64) -> Result<Told, String> {
     let mut story = Story {
         disk: SimDisk::default(),
         random: Random::new(seed),
         history: vec![],
+        halves: BTreeSet::new(),
         safe: 0,
         shown: 0,
         doubt: false,
@@ -69,8 +72,8 @@ impl Story {
         let fault = [Fault::Once, Fault::Broken, Fault::Killed, Fault::Killed][self.random.below(4) as usize];
         self.disk.fail_at(self.disk.calls() + 1 + self.random.below(25), fault);
         if let Err(e) = self.work() {
-            if !matches!(e, Error::Io(_)) {
-                return Err(format!("said {e} where only the disk failed"));
+            if !matches!(e, Error::Io(_)) || !self.disk.has_failed() {
+                return Err(format!("said {e}, and that isn't what happened"));
             }
         }
         self.wrong.take().map_or(Ok(fault), Err)
@@ -92,11 +95,18 @@ impl Story {
     }
 
     fn write(&mut self, store: &mut Store<SimDisk>) -> Result<(), Error> {
-        let writes: Vec<Write> = (0..1 + self.random.below(3)).map(|_| self.one()).collect();
+        let writes: Vec<Write> = (0..1 + self.random.below(4)).map(|_| self.one()).collect();
         let now = self.disk.now();
         self.history.truncate(store.number() as usize);
+        self.halves.split_off(&self.history.len());
+        let begin = self.history.len();
         self.history.extend(writes.iter().map(|w| (w.clone(), now)));
-        let number = store.write_timed(&writes)?;
+        let number = if self.random.one_in(2) {
+            self.halves.extend(begin + 1..self.history.len());
+            store.write_batch(&writes)?
+        } else {
+            store.write_timed(&writes)?
+        };
         if number as usize != self.history.len() {
             self.wrong = Some(format!("answered {number} to write number {}", self.history.len()));
         }
@@ -154,6 +164,9 @@ impl Story {
         let least = if self.doubt { self.safe } else { self.safe.max(self.shown) };
         if number < least || number > self.history.len() {
             return Err(format!("has {number} writes, but {least} are safe and {} were made", self.history.len()));
+        }
+        if self.halves.contains(&number) {
+            return Err(format!("has {number} writes, and that is a part of a batch"));
         }
         let found: Result<BTreeMap<_, _>, Error> =
             store.keys().into_iter().map(|k| store.get(&k).map(|v| (k, v.unwrap_or_default()))).collect();

@@ -1,7 +1,7 @@
 //! Reads records from `minikv.data` and believes none of them before it was checked.
 
 use crate::index::Index;
-use crate::layout::{Head, Page, Place, HEAD, PAGE, START};
+use crate::layout::{Head, Next, Page, Place, HEAD, PAGE, START};
 use crate::store::{Disk, Error, DATA, NOTE};
 use std::io;
 
@@ -100,21 +100,27 @@ impl Found {
         Ok(found)
     }
 
-    /// The records up to `end`. Stops before the first one that isn't whole. Returns how many there were.
+    /// The records up to `end`. Stops before the first one that isn't whole, or before its whole batch if it is from one.
+    /// Returns how many there were.
+    // rule: S16 v1
     fn read_records<D: Disk>(&mut self, window: &mut Window<D>, end: u64) -> Result<u64, Error> {
-        let mut count = 0;
-        while let Some(head) = whole_head(window, self.now.end, end)? {
-            let (at, len, before) = (self.now.end, head.len(), self.now.sum);
+        let (mut count, mut now) = (0, self.now);
+        // The records of a batch that has not ended yet: each key, and its place if it was put.
+        let mut waiting: Vec<(Vec<u8>, Option<Place>)> = vec![];
+        while let Some(head) = whole_head(window, now.end, end)? {
+            let (at, len, before) = (now.end, head.len(), now.sum);
             let Some(record) = window.show(at, len)?.filter(|r| head.fits(before, r)) else { break };
-            if head.is_put() {
-                self.index.insert(head.key(record).to_vec(), Place { at, len, before, end: head.end(record) });
-            } else {
-                self.index.remove(head.key(record));
+            let place = head.is_put().then(|| Place { at, len, before, end: head.end(record) });
+            now = Page { number: now.number, end: at + len as u64, sum: head.sum() };
+            if head.next() == Next::Tied {
+                waiting.push((head.key(record).to_vec(), place));
+                continue;
             }
-            self.now.end += len as u64;
-            self.now.sum = head.sum();
-            self.complete = head.is_last();
-            count += 1;
+            count += waiting.len() as u64 + 1;
+            waiting.drain(..).for_each(|(key, place)| self.index.set(&key, place));
+            self.index.set(head.key(record), place);
+            self.now = now;
+            self.complete = head.next() == Next::None;
         }
         Ok(count)
     }

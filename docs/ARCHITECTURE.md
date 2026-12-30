@@ -5,7 +5,7 @@ The [contract](../human/contracts/store.md) says what holds. This page says wher
 ```mermaid
 flowchart TD
   main[main.rs, lib.rs: exit code, messages] --> commands[commands.rs: what was typed]
-  commands --> lines[lines.rs: the lines of a load]
+  commands --> lines[lines.rs: the lines of a load and a batch]
   commands --> folder[folder.rs: the real folder, and waiting for others]
   commands --> store[store.rs: open, get, write, compact]
   store --> index[index.rs: where each value stands, and when it ends]
@@ -31,6 +31,10 @@ So at any moment either both pages are whole, or one is being written, and then 
 
 It takes what stdin has, at most about 1 MB at once, and carries out all whole lines in it as one write. It holds the lock only for that, and not while it prints or waits. After each wait it looks whether the file has changed.
 
+## A batch
+
+It reads all lines before it makes the folder or waits for the lock. A wrong line ends it there. Then all its records are written as one write, and every record but the last one says that it is tied to the next. That matters only behind the end that the newest page names, where a write may have been cut short: `Found::read_records` keeps tied records aside until the last one of them is there, and otherwise it stops before the first one. So the state never ends inside a batch, and the next write cuts off what is left of it. The records of a `load` aren't tied, and each of them counts for itself, as before.
+
 ## A key that ends
 
 The moment of the end stands in the record of the `put`, so it is written, checked and copied together with the value. Nothing happens on the disk when it comes. A write looks at the clock (`Disk::now`) when it begins, and that decides when its values end. The store also looks at the clock when it is opened, in `refresh`, `compact` and after a write, and takes what has ended out of its index then. In between, `get` and `keys` show the same moment, and that is why a `scan` never finds a key without its value. The index holds only the last write of each key, so an older value can't come back. `compact` writes what is in the index.
@@ -44,5 +48,6 @@ A record without an end looks as it did before there were ends. So the files cha
 | `crates/minikv/tests/calls.rs`, `like_reference.rs` | the calls and the program, by example and against `crates/reference` |
 | `simulated.rs`, `crates/testkit`, `dst` | kills, errors and losses of power at every call, and in long random stories |
 | `damage.rs`, `fuzz/fuzz_targets/damage.rs` | every byte changed, every length, and several blows at once |
-| `ends.rs`, `crates/minikv/tests/old` | keys that end, with a clock that the test moves and with the real one, and a store that the version before wrote |
+| `ends.rs`, `crates/minikv/tests/old` | keys that end, with a clock that the test moves and with the real one, and stores that the first version wrote, one of them killed |
+| `batch.rs` | a batch that is killed, fails or loses its power at every call, wrong lines, and others who look at the same time |
 | `commands.rs`, `trouble.rs`, `speed.rs` | the real program: what it prints, `kill -9`, ten at once, a full disk, a hundred thousand keys |

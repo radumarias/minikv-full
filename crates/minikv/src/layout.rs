@@ -4,9 +4,10 @@
 //!   data ends (8), the checksum of all records up to there (8), which of the two pages it is (1), zeros, and in the
 //!   last 8 bytes the checksum of the page.
 //! * Then the records. Each: its checksum (8), which goes on from the one of the record before, 1 for a put, 2 for
-//!   a del or 3 for a put that ends by itself, and 128 more for the last record of those that were written together (1),
+//!   a del or 3 for a put that ends by itself, and 128 more for the last record of those that were written together or 64
+//!   more for one that counts only together with the next one, because both are from one batch (1),
 //!   the length of the key (2), the length of the value (4), only with a 3 the moment of the end in milliseconds since
-//!   1970 (8), the key, the value. The version before S14 doesn't know the 3 and calls such a file damaged.
+//!   1970 (8), the key, the value. The first version doesn't know the 3, those before S16 don't know the 64, and they call such a file damaged.
 
 use crate::checksum::checksum;
 use crate::store::{MAX_KEY, MAX_VALUE};
@@ -21,6 +22,18 @@ const PUT: u8 = 1;
 const DEL: u8 = 2;
 const PUT_UNTIL: u8 = 3;
 const LAST: u8 = 128;
+const TIED: u8 = 64;
+
+/// How a record belongs to the next one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Next {
+    /// Nothing more was written together with it.
+    None,
+    /// More was written together with it, and it counts also without that.
+    Loose,
+    /// It is from a batch and counts only if the next one does.
+    Tied,
+}
 
 fn number(bytes: &[u8]) -> u64 {
     bytes.iter().rev().fold(0, |all, byte| all << 8 | u64::from(*byte))
@@ -78,7 +91,7 @@ pub(crate) struct Entry<'a> {
 pub(crate) struct Head {
     sum: u64,
     kind: u8,
-    last: bool,
+    next: Next,
     key: usize,
     value: usize,
 }
@@ -86,10 +99,16 @@ pub(crate) struct Head {
 impl Head {
     /// Nothing if no record can begin like this.
     pub(crate) fn from_bytes(bytes: &[u8]) -> Option<Head> {
+        let next = match bytes[8] & (LAST | TIED) {
+            0 => Next::Loose,
+            LAST => Next::None,
+            TIED => Next::Tied,
+            _ => return None,
+        };
         let head = Head {
             sum: number(&bytes[..8]),
-            kind: bytes[8] & !LAST,
-            last: bytes[8] & LAST != 0,
+            kind: bytes[8] & !(LAST | TIED),
+            next,
             key: number(&bytes[9..11]) as usize,
             value: number(&bytes[11..15]) as usize,
         };
@@ -110,9 +129,8 @@ impl Head {
         self.kind != DEL
     }
 
-    /// Whether all records that were written together with it are there.
-    pub(crate) fn is_last(self) -> bool {
-        self.last
+    pub(crate) fn next(self) -> Next {
+        self.next
     }
 
     /// Whether these are the bytes of the record as they were written, right after what `before` covers.
@@ -139,10 +157,10 @@ impl Head {
     }
 }
 
-/// Adds a record to `bytes`. Returns its checksum. `last` says that nothing more is written together with it.
+/// Adds a record to `bytes`. Returns its checksum.
 /// Without an end the bytes are the ones that the version before S14 writes.
-// rule: S14 v1, S15 v1
-pub(crate) fn add_record(bytes: &mut Vec<u8>, before: u64, entry: Entry, last: bool) -> u64 {
+// rule: S14 v1, S15 v2, S16 v1
+pub(crate) fn add_record(bytes: &mut Vec<u8>, before: u64, entry: Entry, next: Next) -> u64 {
     let kind = match entry {
         Entry { value: None, .. } => DEL,
         Entry { end: None, .. } => PUT,
@@ -151,7 +169,11 @@ pub(crate) fn add_record(bytes: &mut Vec<u8>, before: u64, entry: Entry, last: b
     let value = entry.value.unwrap_or_default();
     let from = bytes.len();
     bytes.extend([0; 8]);
-    bytes.push(if last { kind | LAST } else { kind });
+    bytes.push(match next {
+        Next::None => kind | LAST,
+        Next::Loose => kind,
+        Next::Tied => kind | TIED,
+    });
     bytes.extend((entry.key.len() as u16).to_le_bytes());
     bytes.extend((value.len() as u32).to_le_bytes());
     if let Some(end) = entry.end {

@@ -36,18 +36,31 @@ pub fn say(dir: &Path, text: &str) -> (String, i32) {
 }
 
 pub fn start_load(dir: &Path) -> Child {
-    command(dir, &[b"load"]).stdin(Stdio::piped()).spawn().unwrap()
+    start(dir, "load")
+}
+
+/// Starts a command that reads stdin.
+pub fn start(dir: &Path, what: &str) -> Child {
+    command(dir, &[what.as_bytes()]).stdin(Stdio::piped()).spawn().unwrap()
 }
 
 pub fn load(dir: &Path, text: &[u8]) -> (Vec<u8>, i32) {
-    let mut child = start_load(dir);
+    answer(feed(start_load(dir), text))
+}
+
+pub fn batch(dir: &Path, text: &[u8]) -> (Vec<u8>, i32) {
+    answer(feed(start(dir, "batch"), text))
+}
+
+/// Gives this text to a program that was started, and waits for its end.
+pub fn feed(mut child: Child, text: &[u8]) -> Output {
     let mut stdin = child.stdin.take().unwrap();
     let text = text.to_vec();
     // The program may stop early, and then nobody reads the rest.
     let writer = std::thread::spawn(move || drop(stdin.write_all(&text)));
     let out = child.wait_with_output().unwrap();
     writer.join().unwrap();
-    answer(out)
+    out
 }
 
 /// Every file in the folder with its bytes.

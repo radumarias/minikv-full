@@ -185,7 +185,7 @@ fn old_files() -> [(&'static str, Vec<u8>); 2] {
 }
 const OLD_SCAN: &str = "bread\t3 ttl 5\neggs\t6 ttl 1000\nempty\t\nmilk\t4\n";
 
-// rule: S15 v1
+// rule: S15 v2
 #[test]
 fn a_store_of_the_version_before() {
     let dir = tempdir().unwrap();
@@ -204,7 +204,7 @@ fn a_store_of_the_version_before() {
     assert_eq!(shown(&disk), "bread=3 ttl 5 eggs=6 ttl 1000 empty= milk=4", "none of its keys ends");
 }
 
-// rule: S15 v1
+// rule: S15 v2
 #[test]
 fn without_a_time_the_files_are_the_same_as_before() {
     let disk = SimDisk::default();
@@ -315,6 +315,19 @@ fn the_longest_lines_with_a_time() {
     assert_eq!(raw(dir.path(), &[b"get", &[b'k'; 1024]]).0.len(), 1_000_001);
     assert_eq!(load(dir.path(), &line(1_000_001, " ttl 60")), (vec![], 2));
     assert_eq!(load(dir.path(), &line(1_000_000, " ttl 60s")), (vec![], 2));
+}
+
+/// A line that is twice as long takes twice as long, and not four times.
+// rule: S5 v2, S7 v2, S17 v1
+#[test]
+fn a_time_with_very_many_zeros() {
+    let dir = tempdir().unwrap();
+    let text = format!("put a 1 ttl {}900\n", "0".repeat(60_000_000));
+    let start = Instant::now();
+    assert_eq!(load(dir.path(), text.as_bytes()), (oks(1..2), 0));
+    assert_eq!(batch(dir.path(), text.as_bytes()), (oks(2..3), 0));
+    assert!(start.elapsed() < Duration::from_secs(20), "{:?}", start.elapsed());
+    assert_eq!(say(dir.path(), "get a").0, "1\n");
 }
 
 // rule: S7 v2

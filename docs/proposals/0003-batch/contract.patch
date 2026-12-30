@@ -1,0 +1,223 @@
+diff --git a/crates/minikv/tests/api.rs b/crates/minikv/tests/api.rs
+index 67c006c..b19eb8e 100644
+--- a/crates/minikv/tests/api.rs
++++ b/crates/minikv/tests/api.rs
+@@ -41,6 +41,7 @@ mod store {
+         let _: fn(&Store<D>) -> Vec<Vec<u8>> = Store::<D>::keys;
+         let _: fn(&mut Store<D>, &[Change]) -> Result<u64, Error> = Store::<D>::write;
+         let _: fn(&mut Store<D>, &[Write]) -> Result<u64, Error> = Store::<D>::write_timed;
++        let _: fn(&mut Store<D>, &[Write]) -> Result<u64, Error> = Store::<D>::write_batch;
+         let _: fn(&mut Store<D>) -> Result<u64, Error> = Store::<D>::compact;
+         let _: fn(&mut Store<D>) -> Result<(), Error> = Store::<D>::refresh;
+     }
+diff --git a/docs/RULES.md b/docs/RULES.md
+index 379d4e5..da3af5c 100644
+--- a/docs/RULES.md
++++ b/docs/RULES.md
+@@ -17,6 +17,8 @@ as their own comments say. A hidden test shows up only as "yes", so that the age
+ | [S10](../human/contracts/store.md#s10) A hundred thousand keys | 1 | [carry_out](../crates/minikv/src/commands.rs)<br>[Window](../crates/minikv/src/reading.rs) | [a_hundred_thousand_keys](../crates/minikv/tests/speed.rs) |  | yes |
+ | [S13](../human/contracts/store.md#s13) Nothing else is printed | 1 | [understand](../crates/minikv/src/commands.rs)<br>[main](../crates/minikv/src/lib.rs) | [the_example_of_the_user](../crates/minikv/tests/commands.rs)<br>[typed_wrong_changes_nothing](../crates/minikv/tests/commands.rs)<br>[loads_gets_and_scans](../crates/minikv/tests/like_reference.rs)<br>[answers_that_nobody_can_get](../crates/minikv/tests/trouble.rs) |  | yes |
+ | [S14](../human/contracts/store.md#s14) A key can end by itself | 1 | [forget_ended](../crates/minikv/src/index.rs)<br>[end](../crates/minikv/src/layout.rs)<br>[add_record](../crates/minikv/src/layout.rs)<br>[timed](../crates/minikv/src/store.rs)<br>[look_at_the_clock](../crates/minikv/src/store.rs)<br>[write_timed](../crates/minikv/src/store.rs) | [a_key_is_there_until_its_time_is_over](../crates/minikv/tests/ends.rs)<br>[only_the_last_write_says_when_a_key_ends](../crates/minikv/tests/ends.rs)<br>[compact_keeps_the_end_and_drops_what_has_ended](../crates/minikv/tests/ends.rs)<br>[a_store_goes_by_the_moment_at_which_it_last_looked](../crates/minikv/tests/ends.rs)<br>[a_clock_that_somebody_sets](../crates/minikv/tests/ends.rs)<br>[the_time_is_as_safe_as_the_value](../crates/minikv/tests/ends.rs)<br>[the_example_with_the_session](../crates/minikv/tests/ends.rs)<br>[a_scan_that_is_read_slowly_goes_by_one_moment](../crates/minikv/tests/ends.rs)<br>[calls](../crates/minikv/tests/like_reference.rs)<br>[a_short_life](../crates/minikv/tests/small.rs)<br>[fuzz_target](../fuzz/fuzz_targets/calls.rs) | [story](../crates/testkit/src/story.rs) |  |
+-| [S15](../human/contracts/store.md#s15) What was stored before stays | 1 | [add_record](../crates/minikv/src/layout.rs) | [a_store_of_the_version_before](../crates/minikv/tests/ends.rs)<br>[without_a_time_the_files_are_the_same_as_before](../crates/minikv/tests/ends.rs) |  |  |
++| [S15](../human/contracts/store.md#s15) What was stored before stays | 2 | [add_record](../crates/minikv/src/layout.rs) | [a_store_of_the_version_before](../crates/minikv/tests/ends.rs)<br>[without_a_time_the_files_are_the_same_as_before](../crates/minikv/tests/ends.rs) |  |  |
++| [S16](../human/contracts/store.md#s16) A batch is all or nothing | 1 |  |  |  |  |
++| [S17](../human/contracts/store.md#s17) A batch begins when it is known in full | 1 |  |  |  |  |
+ | [S11](../human/contracts/store.md#s11) Damage is told | 1 | [is_the_known_one_and_goes_on](../crates/minikv/src/checksum.rs)<br>[from_bytes](../crates/minikv/src/layout.rs)<br>[fits](../crates/minikv/src/layout.rs)<br>[value_at](../crates/minikv/src/reading.rs)<br>[read](../crates/minikv/src/reading.rs)<br>[read_rest](../crates/minikv/src/reading.rs)<br>[write_note](../crates/minikv/src/store.rs) | [every_byte_that_changes](../crates/minikv/tests/damage.rs)<br>[every_length_that_is_too_short_and_a_lost_file](../crates/minikv/tests/damage.rs)<br>[the_small_files_can_not_mislead](../crates/minikv/tests/damage.rs)<br>[damage_that_comes_after_the_first_look](../crates/minikv/tests/damage.rs)<br>[several_blows_at_once](../crates/minikv/tests/damage.rs)<br>[a_short_life](../crates/minikv/tests/small.rs)<br>[a_damaged_file_stops_every_command](../crates/minikv/tests/trouble.rs)<br>[fuzz_target](../fuzz/fuzz_targets/damage.rs) |  | yes |
+ | [S12](../human/contracts/store.md#s12) A disk that fails is told | 1 | [or_never_again](../crates/minikv/src/store.rs)<br>[settle](../crates/minikv/src/store.rs)<br>[replace](../crates/minikv/src/store.rs) | [after_an_error_only_looking_goes_on](../crates/minikv/tests/calls.rs)<br>[an_error_at_every_point](../crates/minikv/tests/simulated.rs)<br>[stories_of_many_blows](../crates/minikv/tests/simulated.rs)<br>[a_disk_without_room](../crates/minikv/tests/trouble.rs)<br>[answers_that_nobody_can_get](../crates/minikv/tests/trouble.rs) | [story](../crates/testkit/src/story.rs) | yes |
+diff --git a/human/changes/0003-batch.md b/human/changes/0003-batch.md
+new file mode 100644
+index 0000000..0874a9b
+--- /dev/null
++++ b/human/changes/0003-batch.md
+@@ -0,0 +1,52 @@
++> **HUMAN PART, AI-SIMULATED.** An AI plays the person here. The agent that proposed the contract put this page together from the person's written answers.
++
++# 3. All or nothing
++
++The contract: [Store](../contracts/store.md), S16 and S17, and version 2 of S15. The issue: [0003-batch](../../issues/0003-batch.md). What a page like this has to hold comes from [the start](../sources/README.md#start).
++
++## The brief
++
++> Sometimes several changes belong together, for example when I move a customer from one list to another. `minikv <dir> batch` reads them from stdin, one on each line, written like the lines for `load` (but not `compact`), and makes all of them at once. Whatever goes wrong, a crash too, afterwards either all of them are there or none. When they are safe it prints one line, `ok N`. If something is wrong with one of the lines, nothing is changed. For example, `printf 'del old:7\nput new:7 anna\n' | minikv mydir batch` moves customer 7, and nobody ever finds them in both lists or in none.
++
++## The guesses and the answers
++
++| Guess of the agent | What the person said |
++|---|---|
++| 1. If the program that writes the lines stops too early, the `batch` carries out what came | "Yes, the end of the input is the end. If the program that writes the lines dies in between, I can't expect you to notice." |
++| 2. Only a single command is sure to see all or nothing. Two `get` can stand on both sides of a `batch` | "Fine, I need no new command for it." |
++| 3. Each line counts as one write | "One number for the whole batch or one for each line, I don't care. Do it as you say." |
++| 4. After exit code 3 or a kill, somebody has to look whether the changes are there | "Yes, all of it may be there, or nothing. Then I look, or run it again." |
++| 5. More than 100,000 lines or 100,000,000 bytes are refused with exit code 2 | "Fine. More than what is promised is nice but not needed; too big is a clear error and 2, never a part of it." |
++| 6. Earlier versions can't read a store after a `batch` with more than one line, until this version has made a `compact` | "Fine. My old stores simply have to work, without a step by hand; the old program needn't be able to read them afterwards." |
++| 7. It stops at the first wrong line with exit code 2, and names it on stderr | "Yes, exit code 2, and say on stderr which line it is. The first wrong one is enough." |
++| 8. Lines with the same key are fine, and the last one counts | "As in `load`, the later one counts." |
++| 9. A `batch` without any line prints `ok N` with the number as it was, and makes the folder | "Yes, `ok` with the last number, and nothing changes. The folder may be made or not, I have nothing special in mind there." |
++| 10. The time of a `ttl` begins when the whole `batch` is carried out | "Yes, times in a batch all count from the same moment." |
++
++## The clashes and the answers
++
++Another agent checked the proposal. The agent that proposed it got only the answers, so the left column says which place it took them to be about.
++
++| Where | What the person said | What it became |
++|---|---|---|
++| 1. A last line without a line break | "(a). A last line without a line break counts. If the program that writes the lines dies in between, I can't expect you to notice." | S17, as it was proposed |
++| 2. Two commands that look while a `batch` comes between them | "(a). I need no new command for it." | Out of scope, as it was proposed |
++| 3. Not clear from the answer. Taken for what the proposal decided and nobody asked for: the folder of a `batch` without lines, and a wrong line together with trouble in the store | "(c), leave it open, either is fine." | Two constraints say that it is left open |
++| 4. The number of the wrong line | "(a). That it says on stderr which line is wrong is what I want; the rest is fine as you say." | S17 |
++
++To the criteria: "They say what I mean. Put the number of the wrong line on stderr into 3, because of clash 4."
++
++To the comments in the hidden tests of issue 2: "Yes, a version of the hidden tests of issue 2 in which only the comments say S15 v2 is fine, with a promise of its own that says so."
++
++## Acceptance criteria
++
++1. **S16, S3** *Given* a store with `old:7` = `anna` and the number 1, *when* a `batch` gets the lines `del old:7` and `put new:7 anna`, *then* it prints `ok 3` and nothing else, `scan` prints only `new:7`, and the next `put` prints `ok 4`.
++2. **S16** *Given* a store, *when* a `batch` of 1000 lines is killed with `kill -9` at any moment, or the power goes at any moment, *then* all 1000 changes are there or none, also after the next commands, and the next `put` prints the number that fits.
++3. **S17** *Given* no folder `shop`, *when* `minikv shop batch` gets the lines `put a 1`, `putt b 2` and `put c 3`, or `put a 1` and `compact`, or `put a 1` and an empty line, *then* the exit code is 2, stdout stays empty, stderr names line 2, and there is still no folder `shop`. And *given* a store, *then* it is the same as before, byte by byte.
++4. **S17** *Given* 1000 lines with 1,000,000 bytes in all, *when* a `batch` gets them, *then* it prints one `ok` and all are there. *Given* 100,001 lines, *then* the exit code is 2 and nothing changed.
++5. **S17, S9** *Given* a `batch` that got the lines `put a 1` and `put b 2` and whose stdin stays open, *when* somebody says `put c 3` and `scan`, *then* they answer at once, with `ok 1` and only `c`. Once stdin ends, the `batch` prints `ok 3`.
++6. **S16, S9** *Given* a `batch` again and again that moves a value from `a` to `b` or back, *when* others `scan` at the same time, *then* each `scan` shows exactly one of the two.
++7. **S16, S12** *Given* a disk with no room for the whole `batch`, *when* it is carried out, *then* the exit code is 3, there is no `ok`, and nothing of it is there. Once there is room, the same `batch` works.
++8. **S15** *Given* a store that an earlier version has written, also one that was killed in the middle of a `load`, *when* this version looks at it, *then* `get` and `scan` print what they printed there, and a `batch` works on it.
++
++And *given* the lines `put a 1`, `put a 2` and `put b x ttl 1000` without a line feed at the end, *then* `a` is `2` and `b` has a time (S16, S17). And *given* a `batch` without any line, *then* it prints `ok N` with the number as it was. Whether the power can go at any moment is simulated with a **Disk** that loses what wasn't synced.
+diff --git a/human/contracts/CONTRACTS.md b/human/contracts/CONTRACTS.md
+index 0315de7..515f30f 100644
+--- a/human/contracts/CONTRACTS.md
++++ b/human/contracts/CONTRACTS.md
+@@ -2,7 +2,7 @@
+ 
+ # Contracts
+ 
+-Page version 3. A contract says what a part takes in, what it gives back and what it must never break. Each part has a page of its own.
++Page version 4. A contract says what a part takes in, what it gives back and what it must never break. Each part has a page of its own.
+ Every rule has an ID and a version, like `S4 v1`. Code, tests and decisions refer to rules by ID.
+ Signatures are part of the contract. How the inside works is up to the author.
+ 
+@@ -19,4 +19,4 @@ Signatures are part of the contract. How the inside works is up to the author.
+ 
+ | Part | What it is for | Rules |
+ |---|---|---|
+-| [Store](store.md) | Keys and values on the disk, and the commands of `minikv` | S1 to S15 |
++| [Store](store.md) | Keys and values on the disk, and the commands of `minikv` | S1 to S17 |
+diff --git a/human/contracts/store.md b/human/contracts/store.md
+index 36d03f3..1349bb2 100644
+--- a/human/contracts/store.md
++++ b/human/contracts/store.md
+@@ -2,11 +2,11 @@
+ 
+ # Store
+ 
+-Page version 2. Part of the [contracts](CONTRACTS.md). Builds on nothing.
++Page version 3. Part of the [contracts](CONTRACTS.md). Builds on nothing.
+ 
+ ## 1. Goal
+ 
+-Keeps keys and values on the disk for somebody's own scripts. What was answered with `ok` is there, whatever happens to the program or the power. A damaged file is told, and never answered from. A value can be stored for some time only, and then it is gone by itself.
++Keeps keys and values on the disk for somebody's own scripts. What was answered with `ok` is there, whatever happens to the program or the power. A damaged file is told, and never answered from. A value can be stored for some time only, and then it is gone by itself. Several changes can be made at once, all of them or none.
+ 
+ ## 2. Models and calls
+ 
+@@ -25,6 +25,7 @@ classDiagram
+     keys()
+     write(some changes, in their order)
+     write_timed(some writes, in their order)
++    write_batch(some writes, in their order)
+     compact()
+     refresh()
+   }
+@@ -107,6 +108,7 @@ classDiagram
+ | `Store.keys` | nothing | all keys for which `get` finds a value, sorted by their bytes | none | `bread`, then `milk` |
+ | `Store.write` | some changes, in their order | the number of the last one, once all of them are safe on the disk. If the power goes before that, the first ones may be there and the rest not, but none by halves | Limit, Damaged, Io | put `milk` `2`, then del `bread`, in a new store: 2 |
+ | `Store.write_timed` | some writes, in their order | the same as `write`. The time of each value begins at the moment of this call | Limit, Damaged, Io | put `session` `anna` for 1800 seconds, then del `bread`, in a new store: 2 |
++| `Store.write_batch` | some writes, in their order | the same as `write_timed`, but if the power goes before that, or something fails, all of them are there or none. With no writes it is the number of the last write, and nothing changes | Limit, Damaged, Io | del `old:7`, then put `new:7` `anna`, in a store with the number 5: 7 |
+ | `Store.compact` | nothing | the number of the last write, which stays as it is, once the smaller file is safe on the disk. Keys that have ended are not in it | Damaged, Io | after 1000 writes of the same key: 1000, and the file holds that key once |
+ | `Store.refresh` | nothing | nothing. The store has caught up with the clock, and with what another program wrote into the folder in the meantime | Damaged, Io | `load` waits for its next line, someone else puts `eggs`, `load` goes on: it knows `eggs` |
+ | `Disk.len` | a file name | how many bytes the file has, or nothing if there is no such file | what the system says | `minikv.data`: 8230 |
+@@ -128,6 +130,7 @@ classDiagram
+ | `minikv <dir> scan` | for each key a line with the key, a tab and the value, sorted by the bytes of the keys. Exit code 0 | `bread`, tab, `3`, then `milk`, tab, `2` |
+ | `minikv <dir> compact` | `ok N` with the number of the last write. Exit code 0 | `minikv shop compact` after five writes prints `ok 5` |
+ | `minikv <dir> load` | for each line of stdin (`put K V`, `put K V ttl SECONDS`, `del K` or `compact`) `ok N`, before it waits for the next line. Exit code 0 | the lines `put milk 2` and `del bread` in a new store print `ok 1` and `ok 2` |
++| `minikv <dir> batch` | one line `ok N`, once all lines of stdin (`put K V`, `put K V ttl SECONDS` or `del K`) are safe on the disk together. N is the number of the last one. Exit code 0. Nothing, and exit code 2, if one line is wrong | the lines `del old:7` and `put new:7 anna` in a store with the number 5 print `ok 7` |
+ 
+ <!-- end of the generated part -->
+ 
+@@ -147,7 +150,11 @@ classDiagram
+ * <a id="s13"></a>**S13 v1 Nothing else is printed.** Stdout holds the answers of the table above and nothing else. When the exit code is 0 or 1, stderr stays empty. There are no colors, no version command and no help command: `--help` is typed wrong, like any other unknown word, and the message on stderr then says how to type it.
+ * <a id="s14"></a>**S14 v1 A key can end by itself.** After `put K V ttl SECONDS` the key is there until that many seconds have passed since the write was carried out, and from then on it is gone for every command, as if somebody had said `del K` at that moment: `get` doesn't find it, `scan` leaves it out, and an older value under the same key doesn't come back. The clock of the computer counts, also while no program runs or the computer is off. That a key ends is no write: the number stays as it is. Only the last write of a key says when it ends. So a `put` without `ttl` stays for good, and one with `ttl` starts anew. `get`, `scan`, `compact` and a restart don't make the time longer or shorter. Keys without a time are never touched by any of this. A key that has ended takes no room any more after the next `compact`.
+   *Depends on:* [S4 v2](#s4)
+-* <a id="s15"></a>**S15 v1 What was stored before stays.** A store that the version before this one has written reads the same as it did there, none of its keys ends by itself, and every command works on it. As long as nothing was put with `ttl`, the files are the same as the ones that the version before writes, so that version can go on with them.
++* <a id="s15"></a>**S15 v2 What was stored before stays.** A store that an earlier version has written reads the same as it did there, also if that version was killed in the middle of a write. None of its keys ends by itself unless it was put with `ttl`, and every command works on it. As long as nobody used `ttl` or a `batch` with more than one line, the files are the same as the ones that the first version writes, so that every version can go on with them.
++* <a id="s16"></a>**S16 v1 A batch is all or nothing.** Every line of a `batch` is a write with a number of its own, in the order of the lines, and `ok N` has the number of the last one. After an `ok` all of them are there. After a kill, a loss of power, a disk that fails or any other trouble, either all of them are there or none, and the same holds for what any other command finds while a `batch` is carried out: each command, and each line of a `load`, goes by a moment before all of the lines or after all of them. If none are there, the numbers go on as if there had been no `batch`.
++  *Depends on:* [S1 v2](#s1), [S2 v1](#s2), [S3 v1](#s3)
++* <a id="s17"></a>**S17 v1 A batch begins when it is known in full.** `batch` reads its lines from stdin and carries out nothing before stdin has ended. Until then it holds up nobody, and makes no folder and no file. A line is `put K V`, `put K V ttl SECONDS` or `del K`, exactly as in a `load` ([S5](#s5)), and the last one counts also without a line feed at its end. If one line is anything else, also `compact` or an empty line, nothing is carried out or made, the exit code is 2, and the message on stderr has the number of the first wrong line, counted from 1. Up to 1,000 lines with 1,000,000 bytes in all always work. More than 100,000 lines, or more than 100,000,000 bytes, are refused with exit code 2 like a wrong line. If stdin can't be read to its end, the exit code is 3 and nothing is carried out. Without any line it prints `ok N` with the number of the last write and changes no key and no number.
++  *Depends on:* [S5 v2](#s5)
+ 
+ ## 4. Constraints
+ 
+@@ -155,21 +162,22 @@ classDiagram
+ * A new store appears in one step: `minikv.data` is made whole under the name `minikv.new`, and gets its real name once it is safe. Then comes `minikv.txt`, and only when that is safe too, the first `ok`. So if `minikv.txt` is there and `minikv.data` is not, then `minikv.data` was lost, and that is damage. If only `minikv.txt` is missing, the next write makes it again.
+ * `minikv.data` starts with two pages of 4096 bytes. Each says the number of the last write, where the data ends, and a checksum. They are written in turn, so a loss of power can spoil only one of them. After them comes one record behind the other. The checksum of a record covers the record and everything before it.
+ * A write waits for the disk twice: first the record, then the page that says that it counts. That is how a write that was cut short can be told from a damaged one.
+-* Behind the end that the newest page names there can only be what a write left that was cut short. Records there that are whole and match everything before them count. The rest doesn't, and the next write replaces it.
++* Behind the end that the newest page names there can only be what a write left that was cut short. Records there that are whole and match everything before them count, but those of a `batch` only if all of them are there. The rest doesn't count, and the next write replaces it.
+ * If one of the two pages is damaged, there has to be at least one such record behind the end that the other page names, and nothing else. Then the store is complete, because the record was safe before the page was touched. If there is none, it is damage.
+ * Every command makes what it found safe before it answers, the names of the files too. The first write of a command, and of a `load` after each wait, doesn't rely on that: it writes again whatever an earlier write may have left there without its `ok`, and only then adds its own.
+ * Every command reads and checks the whole file. All keys have to fit into memory, but not the values.
+-* One command, and one line of a `load`, goes by one moment. It is taken once the command has its turn and has read the file, so waiting for others uses up no time of the value. A `scan` whose answer is read slowly still shows what was there at that moment. Lines of a `load` that came together may go by the same moment.
++* One command, and one line of a `load`, goes by one moment. It is taken once the command has its turn and has read the file, so waiting for others uses up no time of the value. A `scan` whose answer is read slowly still shows what was there at that moment. Lines of a `load` that came together may go by the same moment, and all lines of a `batch` do: their times begin once stdin has ended and it is their turn.
+ * What is stored is the moment of the end, in milliseconds since the start of 1970, and not how long it takes until then. If somebody sets the clock of the computer forward, keys end earlier. If somebody sets it back, they end later, and one that was gone can be there again until its time comes once more. If somebody says `compact` while the clock is wrong, what is gone by that clock is gone for good. More is not promised for a clock that is wrong or was changed. But an older value never comes back, and a key without a time is never touched.
+ * `minikv.data` only grows until somebody says `compact`. A key that has ended still takes its room until then. That needs room for the new file beside the old one.
+-* The first `put`, `del`, `load` or `compact` also makes the folders above `<dir>` if they are missing. `load` makes the folder even if no line comes.
++* The first `put`, `del`, `load` or `compact` also makes the folders above `<dir>` if they are missing, and so does the first `batch` that has no wrong line. `load` makes the folder even if no line comes. Whether a `batch` without any line makes it is left open.
+ * A line for `load` ends with a line feed, and nothing else is taken off: a carriage return is part of the value. The last line may end without one. `put K` without a space behind K is wrong, `put K ` with nothing behind the space stores an empty value. An empty line is wrong.
+-* If an answer can't be written to stdout, because the reader has gone or a disk is full, the program stops with exit code 3. `load` carries out no further lines then. If stdout was closed before the start (`>&-`), nobody wants to see the answers: everything goes on as usual, with the usual exit codes.
++* If an answer can't be written to stdout, because the reader has gone or a disk is full, the program stops with exit code 3. `load` carries out no further lines then. A `batch` whose `ok` can't be written has been carried out. If a `batch` has a wrong line and there is trouble with the store as well, the exit code may be 2 or 3. If stdout was closed before the start (`>&-`), nobody wants to see the answers: everything goes on as usual, with the usual exit codes.
+ * What a **Disk** promises, and all the store may rely on: after a loss of power, everything is there that was written before the last `sync` of that file that went well. Bytes that were written or cut off after it may be old, new or anything else, each on its own, and the file may have any length between. After a `sync` that failed, a later one doesn't make up for it: bytes from before the failure have to be written again. A new, renamed or removed name may be back to what it was at the last `sync_folder` that went well, but never names half of a file. A `sync_folder` that goes well makes all names safe, also after one that failed.
+-* After `Io` from `write`, `write_timed`, `compact` or `refresh`, this `Store` refuses everything else but `get`, `keys` and `number`. A new `open` goes on.
+-* There is no flag to switch this off. The store was the first version, and nothing existed that it could break. For keys that end, the word `ttl` is the switch: who doesn't use it gets the same answers and the same files as before, but for lines of a `load` whose value ends with ` ttl ` and digits.
++* After `Io` from `write`, `write_timed`, `write_batch`, `compact` or `refresh`, this `Store` refuses everything else but `get`, `keys` and `number`. A new `open` goes on.
++* There is no flag to switch this off. For `batch` the command is the switch: who doesn't use it gets the same answers and the same files as before. The store was the first version, and nothing existed that it could break. For keys that end, the word `ttl` is the switch: who doesn't use it gets the same answers and the same files as before, but for lines of a `load` whose value ends with ` ttl ` and digits.
+ * The layout of `minikv.data` has a version in it. A later program can read these files, or says that it can't.
+-* A `put` with `ttl` is a new kind of record, and all else in the layout stays. The version before this one doesn't know that kind: it says that the file is damaged, with exit code 3, and changes nothing. Only a first such `put` that was cut short before its `ok` can go unnoticed there, and is dropped then by the next write of the older version. After all such keys have ended or were replaced or deleted, a `compact` by this version makes a file that the older one reads again.
++* A `put` with `ttl` is a new kind of record, and all else in the layout stays. The first version doesn't know that kind: it says that the file is damaged, with exit code 3, and changes nothing. Only a first such `put` that was cut short before its `ok` can go unnoticed there, and is dropped then by the next write of that version. After all such keys have ended or were replaced or deleted, a `compact` by this version makes a file that the first one reads again.
++* The records of a `batch` say that they belong together, all but the last one. The versions without `batch` don't know such records: they say that the file is damaged, with exit code 3, and change nothing. A `batch` that was cut short before its `ok` can go unnoticed there, but is never there by halves. After a `compact` by this version nothing of that is left in the file. A `batch` with one line leaves the same as a single `put` or `del`.
+ 
+ ## 5. When things fail
+ 
+@@ -188,3 +196,5 @@ classDiagram
+ * Values with a line break and keys with a space in `load`. A value that ends with a space, `ttl`, a space and digits, and stays for good: a `load` can't store it, the command can.
+ * Showing when a key ends, or changing that without a new `put`. `scan` shows nothing of it, so a store that is loaded from the `scan` of another one has lost all times.
+ * Telling whether the clock of the computer is right.
++* Two commands that see the same moment. Between a `get` of one key and a `get` of another one, somebody's `batch` can be carried out. A single `scan` shows all of a `batch` or nothing of it.
++* Noticing that the program that writes the lines of a `batch` stopped too early. Where stdin ends, the `batch` ends.
+diff --git a/human/contracts/store.toml b/human/contracts/store.toml
+index 1d4547b..62f609d 100644
+--- a/human/contracts/store.toml
++++ b/human/contracts/store.toml
+@@ -118,6 +118,15 @@ errors = "Limit, Damaged, Io"
+ example = "put `session` `anna` for 1800 seconds, then del `bread`, in a new store: 2"
+ rust = "fn(&mut Store<D>, &[Write]) -> Result<u64, Error>"
+ 
++[[call]]
++on = "Store"
++name = "write_batch"
++takes = ["some writes, in their order"]
++returns = "the same as `write_timed`, but if the power goes before that, or something fails, all of them are there or none. With no writes it is the number of the last write, and nothing changes"
++errors = "Limit, Damaged, Io"
++example = "del `old:7`, then put `new:7` `anna`, in a store with the number 5: 7"
++rust = "fn(&mut Store<D>, &[Write]) -> Result<u64, Error>"
++
+ [[call]]
+ on = "Store"
+ name = "compact"
+@@ -246,3 +255,8 @@ example = "`minikv shop compact` after five writes prints `ok 5`"
+ say = "minikv <dir> load"
+ answer = "for each line of stdin (`put K V`, `put K V ttl SECONDS`, `del K` or `compact`) `ok N`, before it waits for the next line. Exit code 0"
+ example = "the lines `put milk 2` and `del bread` in a new store print `ok 1` and `ok 2`"
++
++[[command]]
++say = "minikv <dir> batch"
++answer = "one line `ok N`, once all lines of stdin (`put K V`, `put K V ttl SECONDS` or `del K`) are safe on the disk together. N is the number of the last one. Exit code 0. Nothing, and exit code 2, if one line is wrong"
++example = "the lines `del old:7` and `put new:7 anna` in a store with the number 5 print `ok 7`"

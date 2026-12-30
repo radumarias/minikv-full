@@ -11,6 +11,7 @@ use testkit::SimDisk;
 enum Step {
     Put(Vec<u8>, Vec<u8>),
     PutFor(Vec<u8>, Vec<u8>, u32),
+    Batch(Vec<(Vec<u8>, Vec<u8>)>),
     Wait(u16),
     Del(Vec<u8>),
     Compact,
@@ -18,7 +19,7 @@ enum Step {
     Refresh,
 }
 
-// rule: S3 v1, S4 v2, S7 v2, S14 v1
+// rule: S3 v1, S4 v2, S7 v2, S14 v1, S16 v1
 fuzz_target!(|steps: Vec<Step>| {
     let disk = SimDisk::default();
     let mut store = Store::open(disk.clone()).unwrap();
@@ -34,6 +35,11 @@ fuzz_target!(|steps: Vec<Step>| {
                 let seconds = u64::from(seconds) % 1_000_000_010;
                 let right = (fits(&k) && (1..=1_000_000_000).contains(&seconds)).then(|| reference.put_for(&k, &v, seconds));
                 assert_eq!(store.write_timed(&[Write::PutFor(k, v, seconds)]).ok(), right);
+            }
+            Step::Batch(puts) => {
+                let right = puts.iter().all(|(k, _)| fits(k)).then(|| puts.iter().fold(reference.number, |_, (k, v)| reference.put(k, v)));
+                let writes: Vec<Write> = puts.into_iter().map(|(k, v)| Write::Plain(Change::Put(k, v))).collect();
+                assert_eq!(store.write_batch(&writes).ok(), right);
             }
             Step::Wait(time) => {
                 disk.wait(u64::from(time));

@@ -34,6 +34,7 @@ fn line() -> impl Strategy<Value = Vec<u8>> {
 enum Step {
     Write(Vec<(Vec<u8>, Option<Vec<u8>>)>),
     PutFor(Vec<u8>, Vec<u8>, u64),
+    Batch(Vec<(Vec<u8>, Vec<u8>, u64)>),
     Wait(u64),
     Compact,
     Reopen,
@@ -44,6 +45,7 @@ fn step() -> impl Strategy<Value = Step> {
     prop_oneof![
         6 => prop::collection::vec((key(), prop::option::weighted(0.7, value())), 1..5).prop_map(Step::Write),
         3 => (key(), value(), 1u64..5).prop_map(|(k, v, s)| Step::PutFor(k, v, s)),
+        3 => prop::collection::vec((key(), value(), 1u64..5), 0..4).prop_map(Step::Batch),
         2 => (0u64..3000).prop_map(Step::Wait),
         1 => Just(Step::Compact),
         1 => Just(Step::Reopen),
@@ -54,9 +56,9 @@ fn step() -> impl Strategy<Value = Step> {
 proptest! {
     #![proptest_config(ProptestConfig { cases: 60, failure_persistence: None, ..ProptestConfig::default() })]
 
-    // rule: S3 v1, S4 v2, S5 v2, S6 v1, S13 v1
+    // rule: S3 v1, S4 v2, S5 v2, S6 v1, S13 v1, S16 v1, S17 v1
     #[test]
-    fn loads_gets_and_scans(texts in prop::collection::vec((prop::collection::vec(line(), 0..30), any::<bool>()), 1..4), looked_up in key()) {
+    fn loads_gets_and_scans(texts in prop::collection::vec((prop::collection::vec(line(), 0..30), any::<bool>()), 1..4), as_batch in prop::collection::vec(prop::collection::vec(line(), 0..5), 0..5), looked_up in key()) {
         let dir = tempfile::tempdir().unwrap();
         let mut reference = Reference::default();
         for (lines, last_is_whole) in texts {
@@ -68,13 +70,21 @@ proptest! {
                 prop_assert_eq!(raw(dir.path(), &[b"get", &looked_up]), reference.get(&looked_up));
             }
         }
+        for lines in as_batch {
+            let text = lines.join(&b'\n');
+            prop_assert_eq!(batch(dir.path(), &text), reference.batch(&text));
+            prop_assert_eq!(raw(dir.path(), &[b"scan"]), reference.scan());
+            if !looked_up.contains(&0) {
+                prop_assert_eq!(raw(dir.path(), &[b"get", &looked_up]), reference.get(&looked_up));
+            }
+        }
     }
 }
 
 proptest! {
     #![proptest_config(ProptestConfig { cases: 400, failure_persistence: None, ..ProptestConfig::default() })]
 
-    // rule: S3 v1, S4 v2, S6 v1, S14 v1
+    // rule: S3 v1, S4 v2, S6 v1, S14 v1, S16 v1
     #[test]
     fn calls(steps in prop::collection::vec(step(), 1..25)) {
         let disk = SimDisk::default();
@@ -92,6 +102,11 @@ proptest! {
                 Step::PutFor(k, v, seconds) => {
                     let number = reference.put_for(&k, &v, seconds);
                     prop_assert_eq!(store.write_timed(&[Write::PutFor(k, v, seconds)]).unwrap(), number);
+                }
+                Step::Batch(puts) => {
+                    puts.iter().for_each(|(k, v, s)| { reference.put_for(k, v, *s); });
+                    let writes: Vec<Write> = puts.into_iter().map(|(k, v, s)| Write::PutFor(k, v, s)).collect();
+                    prop_assert_eq!(store.write_batch(&writes).unwrap(), reference.number);
                 }
                 Step::Wait(time) => {
                     disk.wait(time);
