@@ -1,0 +1,17 @@
+{
+ "commit": "0402bace68c7c5ab21f0ad7dfb7ecb550fe9343c",
+ "risk": "medium",
+ "why_risk": "It only reads the store, and what it writes goes into a new folder. The code that makes new files moved to a place of its own, and `compact` and `repair` use it too. New is work with whole folders and with rights.",
+ "criticality": "high",
+ "why_criticality": "People rely on a copy when the store itself is lost, and a mistake with the rights would show the data to others.",
+ "findings": [
+  "1. To change (S24, page 8, \"How it works\"): the folder with `.unfinished` is opened to others before the copy has its name. `Target::finish` gives the folder its rights first, then syncs it, and renames it after that. The contract says that until it has the name FOLDER, only the user who makes the copy can open it. If the program is killed or the power goes in between, a folder that others can open is left over for as long as nobody says `backup` again. Give the folder the wider rights only once it has its name. Tried, sure. The files inside can have theirs before, because nobody gets to them.",
+  "2. No change needed, the person should know: in the last moment before the copy gets its name, the program looks whether FOLDER is there, and then renames. If somebody makes an empty folder with that name between these two steps, it is replaced. Nothing with anything in it can be lost, since the system refuses that. The author says so too.",
+  "3. No change needed: a stick without rights and a stick that is pulled out can't be tried here, so I read the code for them. When rights can't be set, that is passed over and the copy is made. When the disk is gone, every step gives an error, the command ends with 3, and what can't be taken away stays under `.unfinished`, never under FOLDER.",
+  "Looked at and found right: a store whose last write failed gives a copy of what it still shows. A copy made by an ordinary user, one with a program that this user may run but not read, and what another user left over all go as the contract says. If the names can't be made safe, FOLDER loses its name again.",
+  "The hidden tests are the promised ones: 21 of 22 pass, and the one that fails is for S24. The 29 of request 8 pass. I ran `quick` and `compare` on commit 0402bac: both green, no command costs over 1.05 times as much.",
+  "Accepted texts that changed under the role `human`: S23 v1, S24 v1 and S25 v1 (new), N9 v4, the pages of the store (version 8) and of the nodes (version 5), CONTRACTS.md (version 10), the page of this change with the answers and the yes, and its source. Under the role of the hidden tester I changed only the number of N9 in the comments of `0005`, `0006` and `0007`."
+ ],
+ "person_needed": true,
+ "why_person": "Criticality is high, and it decides who can read the user's data."
+}
