@@ -12,3 +12,8 @@ testkit = { path = "../testkit" }
 
 [lints]
 workspace = true
+
+# The hidden tests of changes that are finished.
+[[test]]
+name = "hidden_0001_store"
+path = "../../human/acceptance/0001-store.rs"
