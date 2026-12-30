@@ -295,6 +295,43 @@ fn the_edges_of_lines() {
     assert_eq!(group.ask(0, "get a").unwrap(), "value 1");
 }
 
+/// What a node takes is as long as what `load` takes, also with a time, and with any number of zeros in front of it.
+// rule: N4 v3, N14 v1, S7 v2, N8 v1
+#[test]
+fn the_longest_lines_with_a_time() {
+    let group = Group::started(1);
+    let leader = group.leader();
+    let mut client = Client::new(&group.list[leader]).unwrap();
+    client.out.set_read_timeout(Some(seconds(60))).unwrap();
+    let key = "k".repeat(1024);
+    let line = |value: usize, end: &str| format!("put {key} {}{end}", "v".repeat(value));
+    let zeros = "0".repeat(1_100_000);
+    let many = format!(" ttl {zeros}60");
+    for right in [line(1_000_000, " ttl 60"), line(999_999, " ttl 1000000000"), line(999_991, &many), line(1_000_000, &many)] {
+        number(&client.ask(&right).unwrap());
+        let value = right.split(' ').nth(2).unwrap();
+        assert!(client.ask(&format!("get {key}")).unwrap() == format!("value {value}"), "{} bytes", value.len());
+    }
+    number(&client.ask(&format!("put a 1{many}")).unwrap());
+    assert_eq!(client.ask("get a").unwrap(), "value 1");
+    let over = [" ttl 60s", " ttl 1000000001", " ttl 0", " ttl ", " ttl 6 0", " ttl 60 ttl 60"].map(|end| line(1_000_000, end));
+    let odd = ["", "1000000001", "60s", " 60", "6 0"].map(|end| format!("put a 2 ttl {zeros}{end}"));
+    for wrong in over.into_iter().chain(odd).chain([line(1_000_001, " ttl 60"), format!("del a ttl {zeros}5"), format!("get a ttl {zeros}5")]) {
+        let answer = client.ask(&wrong).unwrap();
+        assert!(answer.starts_with("error "), "a line that ends with {:?} gave {answer}", &wrong[wrong.len() - 12..]);
+    }
+    assert_eq!(client.ask("get a").unwrap(), "value 1", "a wrong line was carried out");
+    // Zeros without an end aren't kept.
+    let before = group.memory(leader);
+    client.send(b"put a 3 ttl ");
+    (0..300).for_each(|_| assert!(client.send(zeros.as_bytes())));
+    sleep(seconds(1));
+    let memory = group.memory(leader);
+    assert!(memory < before + 30_000, "{memory} kB, and {before} before");
+    number(&client.ask("9").unwrap());
+    assert_eq!(client.ask("get a").unwrap(), "value 3");
+}
+
 // rule: N3 v2, N5 v2
 #[test]
 fn with_too_few_nodes_there_is_only_retry() {
