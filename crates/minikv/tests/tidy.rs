@@ -219,6 +219,88 @@ fn no_room_for_another_file() {
     assert!(disk.size() < 600_000);
 }
 
+/// Lets the tidying of this store fail once, so that it waits before it tries again.
+fn failed_once(disk: &SimDisk) -> Store<SimDisk> {
+    disk.set_room(Some(disk.size() + 300_000));
+    let mut store = open(disk);
+    store.write_timed(&[put("small", b't', 1000)]).unwrap();
+    assert!(disk.size() > 5_000_000);
+    disk.set_room(None);
+    store
+}
+
+/// Overwrites the same value for a long time. The files have to stay small after every single write.
+fn goes_on_small(disk: &SimDisk, store: &mut Store<SimDisk>) {
+    for n in 0..150u8 {
+        store.write_timed(&[put("big", n, 100_000)]).unwrap();
+        assert!(disk.size() <= 2 * (FIXED + 100_018 + 1020) + SLACK, "write {n}: {}", disk.size());
+    }
+}
+
+// rule: S18 v1, S19 v1
+#[test]
+fn a_failure_is_forgotten_once_the_file_is_small() {
+    // This store tidies by itself in the end.
+    let disk = too_big(12);
+    let mut store = failed_once(&disk);
+    let mut written = 0;
+    while disk.size() > 3_000_000 {
+        store.write_timed(&[put("big", b'x', 100_000)]).unwrap();
+        written += 100_000;
+        assert!(written <= 2_100_000);
+    }
+    goes_on_small(&disk, &mut store);
+    // Its own compact makes the file small, as a line of a load can.
+    let disk = too_big(12);
+    let mut store = failed_once(&disk);
+    store.compact().unwrap();
+    store.write_timed(&[put("big", b'x', 100_000)]).unwrap();
+    goes_on_small(&disk, &mut store);
+    // Somebody else tidies, or says `compact`.
+    for by_compact in [false, true] {
+        let disk = too_big(12);
+        let mut store = failed_once(&disk);
+        let mut other = open(&disk);
+        if by_compact { other.compact() } else { other.write_timed(&[put("big", b'y', 100_000)]) }.unwrap();
+        store.refresh().unwrap();
+        store.write_timed(&[put("big", b'x', 100_000)]).unwrap();
+        goes_on_small(&disk, &mut store);
+    }
+}
+
+/// The same with a `load` that stays open, whose own line or somebody else makes the file small.
+// rule: S18 v1, S19 v1
+#[test]
+fn a_load_that_goes_on_after_a_failure() {
+    let line = |n: usize| format!("put big {n}{}\n", "x".repeat(99_000));
+    for by_itself in [true, false] {
+        let dir = tempdir().unwrap();
+        let blocked = dir.path().join("minikv.new");
+        let mut child = start_load(dir.path());
+        let mut stdin = child.stdin.take().unwrap();
+        let mut answers = BufReader::new(child.stdout.take().unwrap()).lines();
+        let mut say_line = |text: &str| {
+            stdin.write_all(text.as_bytes()).unwrap();
+            assert!(answers.next().unwrap().unwrap().starts_with("ok "));
+            size(dir.path())
+        };
+        say_line("put a 1\n");
+        std::fs::create_dir(&blocked).unwrap();
+        for n in 0..60 {
+            say_line(&line(n));
+        }
+        std::fs::remove_dir(&blocked).unwrap();
+        assert!(size(dir.path()) > 5_000_000);
+        if by_itself { say_line("compact\n"); } else { say(dir.path(), "del a"); }
+        for n in 0..100 {
+            let bytes = say_line(&line(n));
+            assert!(bytes <= 2 * (FIXED as u64 + 100_000) + 2_000_000, "line {n}: {bytes}");
+        }
+        drop(stdin);
+        assert_eq!(child.wait().unwrap().code(), Some(0));
+    }
+}
+
 // rule: S19 v1, S11 v1
 #[test]
 fn damage_that_the_tidying_finds() {
