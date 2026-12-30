@@ -255,3 +255,31 @@ there. The files of this node stay as they are";
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // rule: N7 v1
+    #[test]
+    fn who_lacks_something_can_help_but_not_lead() {
+        let heard = |history| {
+            let peer = Peer { pass: 5, history, ..Peer::default() };
+            assert!(!peer.is_heard(4, false));
+            [false, true].map(|is_of_leader| peer.is_heard(5, is_of_leader))
+        };
+        assert_eq!(heard(History::Unknown), [false, false]);
+        assert_eq!(heard(History::Same), [true, true]);
+        assert_eq!(heard(History::Lacks), [true, false]);
+        assert_eq!(heard(History::Other), [false, false]);
+    }
+
+    // rule: N7 v1
+    #[test]
+    fn what_was_known_of_a_history_stays() {
+        use History::{Lacks, Other, Same, Unknown};
+        for (before, found, after) in [(Unknown, Lacks, Lacks), (Lacks, Same, Same), (Same, Lacks, Same), (Same, Unknown, Same), (Same, Other, Other), (Other, Same, Other)] {
+            assert_eq!(before.and_now(found), after, "{before:?} and then {found:?}");
+        }
+    }
+}

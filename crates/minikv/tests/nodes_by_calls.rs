@@ -156,6 +156,8 @@ fn an_old_leader_tells_nothing_old() {
 struct Few {
     disks: Vec<SimDisk>,
     nodes: Vec<Option<Node<SimDisk>>>,
+    /// It runs, and nobody can reach it.
+    away: Option<usize>,
     now: u64,
     /// For other random numbers in each start.
     starts: u64,
@@ -163,7 +165,7 @@ struct Few {
 
 impl Few {
     fn new(count: usize) -> Few {
-        Few { disks: (0..count).map(|_| SimDisk::default()).collect(), nodes: (0..count).map(|_| None).collect(), now: 0, starts: 0 }
+        Few { disks: (0..count).map(|_| SimDisk::default()).collect(), nodes: (0..count).map(|_| None).collect(), away: None, now: 0, starts: 0 }
     }
 
     fn start(&mut self, who: &[usize]) {
@@ -197,6 +199,7 @@ impl Few {
                 };
                 for out in all {
                     match out {
+                        Out::Send(to, _) if self.away.is_some_and(|away| away == n || away == to) => {}
                         Out::Send(to, bytes) => self.nodes[to].iter_mut().for_each(|node| node.message(n, &bytes)),
                         Out::Answer(_, text) => oks.extend(text.starts_with(b"ok ").then_some(n)),
                     }
@@ -213,7 +216,9 @@ impl Few {
         let second: Vec<usize> = [1].into_iter().chain(most..self.disks.len()).collect();
         self.start(&first);
         assert!(!self.talk(5000).is_empty());
-        self.stop(&first);
+        // Node 0 only believes that the others are gone.
+        self.stop(&first[1..]);
+        self.away = Some(0);
         self.disks[1] = SimDisk::default();
         self.start(&second);
         assert!(!self.talk(6000).is_empty());
@@ -224,14 +229,20 @@ impl Few {
 // rule: N5 v2, N7 v1, N12 v1
 #[test]
 fn one_with_an_older_history_ends_nobody_else() {
-    for count in [3, 5] {
+    // Node 0 can be one that starts again, too, or one that was only cut off and has worked.
+    for (count, starts_again) in [(3, true), (5, true), (5, false)] {
         let mut few = Few::new(count);
         few.begin_twice();
-        let before = few.disks[0].everything();
         let last = count - 1;
-        few.stop(&few.there());
         let here: Vec<usize> = (0..last).filter(|n| *n != 2).collect();
-        few.start(&here);
+        few.stop(&[1, 3, 4][..count / 2]);
+        few.stop(&[last]);
+        few.away = None;
+        if starts_again {
+            few.start(&[0]);
+        }
+        let before = few.disks[0].everything();
+        few.start(&here[1..]);
         assert!(few.talk(8000).is_empty(), "too few have the same history");
         assert_eq!(few.there(), here);
         few.start(&[last]);
@@ -248,12 +259,34 @@ fn one_with_an_older_history_ends_nobody_else() {
 fn who_comes_back_to_one_that_has_worked_ends() {
     let mut few = Few::new(3);
     few.begin_twice();
-    few.stop(&[2]);
+    few.stop(&[0, 2]);
+    few.away = None;
     let before = few.disks[0].everything();
     few.start(&[0]);
     assert!(few.talk(5000).is_empty());
     assert_eq!(few.there(), [1]);
     assert!(few.disks[0].everything() == before);
+}
+
+/// Node 0 has a history and meets one that belongs to the group, but has nothing yet. The others may still have another history, so it
+/// waits before it writes that down.
+// rule: N7 v1
+#[test]
+fn who_comes_back_leaves_its_files_alone_at_first() {
+    let mut few = Few::new(3);
+    few.start(&[0, 1]);
+    assert!(!few.talk(5000).is_empty());
+    few.stop(&[0, 1]);
+    few.disks[1] = SimDisk::default();
+    few.start(&[1, 2]);
+    // They wait 2.5 seconds for node 0, and nobody leads soon after that.
+    assert!(few.talk(2700).is_empty());
+    few.stop(&[1, 2]);
+    let before = few.disks[0].everything();
+    few.start(&[0, 2]);
+    few.talk(200);
+    assert!(few.disks[0].everything() == before);
+    assert!(!few.talk(10_000).is_empty(), "the two are enough");
 }
 
 /// The group is stopped at each moment while it begins for the second time, and only one of the two comes back, together with the
