@@ -17,6 +17,130 @@ index d49934c..9cfc42c 100644
  | [S11](../human/contracts/store.md#s11) Damage is told | 1 | [is_the_known_one_and_goes_on](../crates/minikv/src/checksum.rs)<br>[from_bytes](../crates/minikv/src/layout.rs)<br>[fits](../crates/minikv/src/layout.rs)<br>[value_at](../crates/minikv/src/reading.rs)<br>[read](../crates/minikv/src/reading.rs)<br>[read_rest](../crates/minikv/src/reading.rs)<br>[write_note](../crates/minikv/src/store.rs) | [every_byte_that_changes](../crates/minikv/tests/damage.rs)<br>[every_length_that_is_too_short_and_a_lost_file](../crates/minikv/tests/damage.rs)<br>[the_small_files_can_not_mislead](../crates/minikv/tests/damage.rs)<br>[damage_that_comes_after_the_first_look](../crates/minikv/tests/damage.rs)<br>[several_blows_at_once](../crates/minikv/tests/damage.rs)<br>[a_short_life](../crates/minikv/tests/small.rs)<br>[a_damaged_file_stops_every_command](../crates/minikv/tests/trouble.rs)<br>[fuzz_target](../fuzz/fuzz_targets/damage.rs) |  | yes |
 -| [S12](../human/contracts/store.md#s12) A disk that fails is told | 1 | [or_never_again](../crates/minikv/src/store.rs)<br>[settle](../crates/minikv/src/store.rs)<br>[replace](../crates/minikv/src/store.rs) | [all_or_none_after_every_kind_of_trouble](../crates/minikv/tests/batch.rs)<br>[a_batch_that_does_not_fit](../crates/minikv/tests/batch.rs)<br>[after_an_error_only_looking_goes_on](../crates/minikv/tests/calls.rs)<br>[an_error_at_every_point](../crates/minikv/tests/simulated.rs)<br>[stories_of_many_blows](../crates/minikv/tests/simulated.rs)<br>[a_disk_without_room](../crates/minikv/tests/trouble.rs)<br>[answers_that_nobody_can_get](../crates/minikv/tests/trouble.rs) | [story](../crates/testkit/src/story.rs) | yes |
 +| [S12](../human/contracts/store.md#s12) A disk that fails is told | 2 | [or_never_again](../crates/minikv/src/store.rs)<br>[settle](../crates/minikv/src/store.rs)<br>[replace](../crates/minikv/src/store.rs) | [all_or_none_after_every_kind_of_trouble](../crates/minikv/tests/batch.rs)<br>[a_batch_that_does_not_fit](../crates/minikv/tests/batch.rs)<br>[after_an_error_only_looking_goes_on](../crates/minikv/tests/calls.rs)<br>[an_error_at_every_point](../crates/minikv/tests/simulated.rs)<br>[stories_of_many_blows](../crates/minikv/tests/simulated.rs)<br>[a_disk_without_room](../crates/minikv/tests/trouble.rs)<br>[answers_that_nobody_can_get](../crates/minikv/tests/trouble.rs) | [story](../crates/testkit/src/story.rs) | yes |
+diff --git a/human/acceptance/0001-store.rs b/human/acceptance/0001-store.rs
+index dd9ffa0..8ed8086 100644
+--- a/human/acceptance/0001-store.rs
++++ b/human/acceptance/0001-store.rs
+@@ -1910,7 +1910,7 @@ fn s11_damage_after_a_hard_life() {
+ const LIMITED: &str = "trap '' XFSZ; ulimit -f";
+ 
+ /// Criterion 8, with a real limit: no file may get bigger than that.
+-// rule: S12 v1
++// rule: S12 v2
+ #[test]
+ fn s12_no_room_for_a_put_or_a_compact() {
+     let room = Room::new();
+@@ -1948,7 +1948,7 @@ fn s12_no_room_for_a_put_or_a_compact() {
+ }
+ 
+ /// Criterion 8 by the calls, with a disk that has no byte more than this.
+-// rule: S12 v1
++// rule: S12 v2
+ #[test]
+ fn s12_a_full_disk_by_the_calls() {
+     for seed in 0..60u64 {
+@@ -1979,7 +1979,7 @@ fn s12_a_full_disk_by_the_calls() {
+ }
+ 
+ /// Calls that fail once, at any place, with kills and power cuts between them. What had its ok stays.
+-// rule: S12 v1
++// rule: S12 v2
+ #[test]
+ fn s12_a_disk_that_refuses_at_any_call() {
+     stories(1200, 50_000, &[Trouble::Refuse]);
+@@ -1987,7 +1987,7 @@ fn s12_a_disk_that_refuses_at_any_call() {
+ }
+ 
+ /// After an error the same store answers what it had, and takes no more writes.
+-// rule: S12 v1
++// rule: S12 v2
+ #[test]
+ fn s12_no_ok_after_an_error() {
+     for at in 0..40 {
+@@ -2019,7 +2019,7 @@ fn s12_no_ok_after_an_error() {
+ }
+ 
+ /// Answers that can't be printed.
+-// rule: S12 v1
++// rule: S12 v2
+ #[test]
+ fn s12_stdout_is_full_gone_or_closed() {
+     let room = Room::new();
+diff --git a/human/acceptance/COMMITMENT.md b/human/acceptance/COMMITMENT.md
+index a7f448e..2fd2a07 100644
+--- a/human/acceptance/COMMITMENT.md
++++ b/human/acceptance/COMMITMENT.md
+@@ -9,6 +9,7 @@ The tests exist, but the agent that writes the code may not see them. For each c
+ | [1. The store](../changes/0001-store.md) | `human/acceptance/0001-store.rs` | `9d0ee7a9c58a88634016732f308d387aaedff50a9a6b756ee323cfe1e14485a4` |
+ | The same, corrected after the first build | the same | `f5d943dde12085c5055c7db0cd215db3566d058bb9785384f2ac7102ff2f971d` |
+ | The same with [2. Keys that end by themselves](../changes/0002-ends.md): only comments differ, which name S1, S4, S5 and S7 at version 2 | the same | `e3a991f2a578d3ae70a692674c74acfe1683e1f36e0444931f11a5376042216a` |
++| The hidden tests of [1. The store](../changes/0001-store.md) with [4. The files stay small](../changes/0004-tidy.md): only comments differ, which name S12 at version 2 | `human/acceptance/0001-store.rs` | `d5c3f84cbac1ecc8ace66eab264fb56ae8bb42c9ba60b2862dc7cc3f7bde9ed2` |
+ | [2. Keys that end by themselves](../changes/0002-ends.md) | `human/acceptance/0002-ends.rs` | `dd6c4e7b721da7d23764d0ffc48e0139a84d8966b9b4a234d19e647cb60e02c9` |
+ | The same with [3. A batch](../changes/0003-batch.md): only comments differ, which name S15 at version 2. It joins in place of the one above | the same | `1a33202152004deeacc051e3c116c2e31b537146cae4735264b27ef6aa2fac51` |
+ | [3. A batch that is all or nothing](../changes/0003-batch.md) | `human/acceptance/0003-batch.rs` | `b9fb4b2bab5a2a036fde2a573d1de5d74631abd6197aa7fcc21557fcccd761b8` |
+diff --git a/human/changes/0004-tidy.md b/human/changes/0004-tidy.md
+new file mode 100644
+index 0000000..b780196
+--- /dev/null
++++ b/human/changes/0004-tidy.md
+@@ -0,0 +1,57 @@
++> **HUMAN PART, AI-SIMULATED.** An AI plays the person here. The agent that proposed the contract put this page together from the person's written answers.
++
++# 4. The files stay small by themselves
++
++The contract: [Store](../contracts/store.md), S18 and S19, version 2 of S12 and version 3 of S15. The issue: [0004-tidy](../../issues/0004-tidy.md). What a page like this has to hold comes from [the start](../sources/README.md#start).
++
++It takes the place of an answer to [issue 1](0001-store.md): that the files get small "only when I say `compact`".
++
++## The brief
++
++> The files of a store grow and grow until I run `compact`, and I forget that. From now on the store should make its files small by itself when they have got big compared with what is in the store. For example, if I overwrite the same 1 MB of data all day long, the folder should never get bigger than about 10 MB. This goes for every command that changes something, also for `load` and `batch`. Apart from that I don't want to notice anything: every command prints what it printed before, nothing gets lost, and a write doesn't suddenly take many seconds.
++
++## The guesses and the answers
++
++| Guess of the agent | What the person said |
++|---|---|
++| 1. If the tidying fails, the command says `ok` all the same, and nobody is told | **Corrected:** "Yes: if my write is safe, say `ok`, no error and no message, and try again at a later write. Damage is something else: if the tidying finds a damaged place, tell me with 3, and leave the old files as they are." |
++| 2. Now and then a write takes as long as a `compact` in addition | "Fine. A write may take a second or two now and then, with a big store, but nothing goes on in the background when the command has ended." |
++| 3. Too big means more than twice as big as after a `compact` and 2 MB more | "Fine as you say. For 1 MB of data 12 or 13 MB for a moment is still fine, and a store with more in it may take a few times what is in it." |
++| 4. It begins by itself, without a flag, for old stores too | "Yes, it gets small at one of the next writes, without a step by hand. No settings, no messages about it." |
++| 5. Only writes tidy | "Yes, `get` and `scan` never change the files." |
++| 6. Tidying needs room for the new file beside the old one | "Yes." |
++| 7. A very large `batch` needs room for all its lines for a moment | "Fine." It is no longer needed |
++| 8. Others wait while a command tidies | "Fine." |
++| 9. What a killed `compact` left over is taken away by the next write | "Fine, as long as my own other files in the folder are left alone." |
++| 10. `compact` stays as it is | "Yes, `compact` stays as it is." |
++
++## The clashes and the answers
++
++Another agent checked the proposal. The agent that proposed it got only the answers, so the left column says which place it took them to be about.
++
++| Where | What the person said | What it became |
++|---|---|---|
++| 1. S18 promises small files, and S19 lets the tidying fail | "(a), S18 says \"unless the tidying failed\"." | S18 |
++| 2. Commands that are killed again and again while they tidy | "(b). A store that is already too big should get small at one of the next writes, also if the ones before were killed. If it can't be tidied, for example because the disk is full, that stays an exception." | S18, and a constraint: a write that would make the file too big makes a new file instead, so killed commands don't make it grow |
++| 3. Damage that the tidying finds | "(a), damage is always told, with 3, and the old files stay as they are." | S19, and criterion 9 |
++| 4. When it tries again after a failure | "(a) for the sentence. After a failure it should try again at a later write; whether that is the very next one or one a little later, I don't care. Choose, and let criterion 6 say the same." | S19 and criterion 6: the next command tries at once, the same `load` after 2,000,000 more bytes |
++| 5. How long a write may take with a big store | "(a), a second or two now and then with a big store is fine, and with a very big one it may be more. Nothing more complicated." | A constraint |
++| 6. Not clear from the answer | "(a), nothing changes." | Nothing |
++
++"The sentence about the flags that is no longer true: please put it right." The constraint about the flags no longer says that the files are the same as before.
++
++To the criteria: "They say what I mean, with what follows from clashes 2, 3 and 4. A criterion for damage that the tidying finds is missing: exit code 3, and the old files are as they were."
++
++The comments in [the hidden tests of the store](../acceptance/0001-store.rs) name the new version of S12: "Only comments may differ there." So does [the promise](../acceptance/COMMITMENT.md).
++
++## Acceptance criteria
++
++1. **S18** *Given* a new store, *when* somebody says `put big V` 100 times, each time with other 100,000 bytes, and a `load` puts 1,000,000 other bytes under one key 100 times, *then* the folder never has more than 10,000,000 bytes at any moment, and after each command at most 2,000,000 and twice as many as after a `compact`.
++2. **S18** *Given* 10,000 keys with values of 100 bytes, *when* one `load` overwrites all of them 50 times, or a `batch` with 1000 lines overwrites 1000 of them, again and again, *then* the same holds: never more than 10,000,000 bytes.
++3. **S18** *Given* a store with 10,000,000 bytes under 100 keys, *when* they are all deleted, one after the other or in one `batch`, *then* all files together have at most 2,020,000 bytes after the last `ok`.
++4. **S19, S3** *Given* a store and the same commands in a version that doesn't tidy, *when* they overwrite many megabytes, *then* every answer, every number, every `scan` and every exit code is the same, and stderr stays empty.
++5. **S19** *Given* a `load` or `put` again and again that overwrites the same megabyte, *when* it is killed with `kill -9` or the power goes at any moment, also while it tidies, *then* the folder never has more than 10,000,000 bytes, every write that got its `ok` is there, no `batch` is there by halves, and the next write gets the next number.
++6. **S19, S12** *Given* a store whose file has got too big and a disk with room for a small write but not for another file, *when* somebody says `put a 1`, *then* it prints `ok` with the next number, the exit code is 0 and stderr is empty. Once there is room, the next `put` makes the files small. A `load` that goes on tries again after 2,000,000 more bytes.
++7. **S18, S19, S15** *Given* a store that an earlier version has written, with 20,000,000 bytes that were replaced, *when* somebody says `get` or `scan`, *then* no file changes. *When* somebody then says `put a 1`, *then* the files are small, and `scan` shows what it showed before and `a`.
++8. **S10** *Given* 100,000 keys with values of 100 bytes, *when* a `load` has overwritten half of them again and again and then single `put` come, *then* none of them takes 5 seconds, also not one that tidies.
++9. **S19, S11** *Given* a `load` that waits for its next line, *when* a byte of a value in `minikv.data` is changed and then so many lines come that the files have to be tidied, *then* it ends with exit code 3 and names the file on stderr, and every file is as it was after the last `ok`, but for that byte.
 diff --git a/human/contracts/CONTRACTS.md b/human/contracts/CONTRACTS.md
 index 515f30f..b3b99d9 100644
 --- a/human/contracts/CONTRACTS.md
@@ -37,7 +161,7 @@ index 515f30f..b3b99d9 100644
 -| [Store](store.md) | Keys and values on the disk, and the commands of `minikv` | S1 to S17 |
 +| [Store](store.md) | Keys and values on the disk, and the commands of `minikv` | S1 to S19 |
 diff --git a/human/contracts/store.md b/human/contracts/store.md
-index 1349bb2..50bf2f7 100644
+index 1349bb2..10373ef 100644
 --- a/human/contracts/store.md
 +++ b/human/contracts/store.md
 @@ -2,11 +2,11 @@
@@ -59,7 +183,7 @@ index 1349bb2..50bf2f7 100644
  | `Store.get` | a key | the value, or nothing if there is no such key. It goes by the moment at which this store last looked at the clock: in `open`, `refresh`, `compact` or a write | Limit, Damaged, Io | get `milk`: `2` |
  | `Store.keys` | nothing | all keys for which `get` finds a value, sorted by their bytes | none | `bread`, then `milk` |
 -| `Store.write` | some changes, in their order | the number of the last one, once all of them are safe on the disk. If the power goes before that, the first ones may be there and the rest not, but none by halves | Limit, Damaged, Io | put `milk` `2`, then del `bread`, in a new store: 2 |
-+| `Store.write` | some changes, in their order | the number of the last one, once all of them are safe on the disk. If the power goes before that, the first ones may be there and the rest not, but none by halves. If the file has got too big by then, it is made small before the call returns, and it is no error if that fails | Limit, Damaged, Io | put `milk` `2`, then del `bread`, in a new store: 2 |
++| `Store.write` | some changes, in their order | the number of the last one, once all of them are safe on the disk. If the power goes before that, the first ones may be there and the rest not, but none by halves. If the file would get too big by that, a new and small one takes its place, and it is no error if only that fails | Limit, Damaged, Io | put `milk` `2`, then del `bread`, in a new store: 2 |
  | `Store.write_timed` | some writes, in their order | the same as `write`. The time of each value begins at the moment of this call | Limit, Damaged, Io | put `session` `anna` for 1800 seconds, then del `bread`, in a new store: 2 |
  | `Store.write_batch` | some writes, in their order | the same as `write_timed`, but if the power goes before that, or something fails, all of them are there or none. With no writes it is the number of the last write, and nothing changes | Limit, Damaged, Io | del `old:7`, then put `new:7` `anna`, in a store with the number 5: 7 |
  | `Store.compact` | nothing | the number of the last write, which stays as it is, once the smaller file is safe on the disk. Keys that have ended are not in it | Damaged, Io | after 1000 writes of the same key: 1000, and the file holds that key once |
@@ -67,10 +191,10 @@ index 1349bb2..50bf2f7 100644
  * <a id="s8"></a>**S8 v1 Looking changes nothing.** `get` and `scan` make no folder and no file, and change none. In a folder that isn't there or has no store in it, `get` ends with 1 and `scan` prints nothing and ends with 0. If `<dir>` is a file and not a folder, that is trouble for every command: exit code 3, and the file stays as it is.
  * <a id="s9"></a>**S9 v1 Several at once.** When several programs work on the same folder at the same time, the result is as if their commands, and the single lines of a `load`, had come one after the other. They wait for each other and don't fail because of it. A `load` that waits for its next line, and a `get`, `scan` or `load` that waits for somebody to read what it prints, hold up nobody.
  * <a id="s10"></a>**S10 v1 A hundred thousand keys.** With 100,000 keys of up to 20 bytes and values of 100 bytes, `load` from a file writes them within 5 minutes, and each of `get`, `put`, `del`, `scan` and `compact` takes less than 5 seconds. This is measured with the release build on a computer with an SSD.
-+* <a id="s18"></a>**S18 v1 The files stay small by themselves.** After each `ok` of a `put`, `del`, `load` or `batch`, all files of the store together have at most 2,000,000 bytes and twice as many as they would have right after a `compact`. The same holds for a store that was bigger before. While a command works, there can be in addition what it writes at once and one more file as big as after a `compact`. What it writes at once are its own one or all lines of a `batch`, and for a `load` never more than 4,000,000 bytes. So as long as a store has at most 1,000,000 bytes after a `compact` and no `batch` has more than 1,000,000, however often they are overwritten, there are never more than 10,000,000 bytes in the folder.
++* <a id="s18"></a>**S18 v1 The files stay small by themselves.** After each `ok` of a `put`, `del`, `load` or `batch`, all files of the store together have at most 2,000,000 bytes and twice as many as they would have right after a `compact`, unless the tidying failed ([S19](#s19)). The same holds for a store that was bigger before, and it doesn't matter how many commands were killed since then. While a command works, there can be in addition one more file as big as after a `compact`. So as long as a store has at most 1,000,000 bytes after a `compact`, however often they are overwritten, there are never more than 10,000,000 bytes in the folder.
 +  *Depends on:* [S6 v1](#s6)
-+* <a id="s19"></a>**S19 v1 Nobody notices the tidying.** A command that makes the files small by itself prints what it would have printed without that, with the same exit code and the same numbers, and `get` and `scan` print the same afterwards. If it is killed, if the power goes or if the disk fails while it tidies, nothing of what is in the store is lost. If only the tidying fails, for example because there is no room for another file, the command still answers with `ok` and exit code 0, and a later one tries again. `get` and `scan` never tidy.
-+  *Depends on:* [S1 v2](#s1), [S2 v1](#s2), [S3 v1](#s3), [S8 v1](#s8)
++* <a id="s19"></a>**S19 v1 Nobody notices the tidying.** A command that makes the files small by itself prints what it would have printed without that, with the same exit code and the same numbers, and `get` and `scan` print the same afterwards. If it is killed, if the power goes or if the disk fails while it tidies, nothing of what is in the store is lost. If only the tidying fails, for example because there is no room for another file, the write is carried out without it, with `ok` and exit code 0. The next command that writes tries again, and the same `load` after 2,000,000 more bytes. Damage is told all the same: if a command finds a damaged place while it tidies, its write isn't carried out, it ends with exit code 3 as [S11](#s11) says, and the files are as they were. `get` and `scan` never tidy.
++  *Depends on:* [S1 v2](#s1), [S2 v1](#s2), [S3 v1](#s3), [S8 v1](#s8), [S11 v1](#s11)
  * <a id="s13"></a>**S13 v1 Nothing else is printed.** Stdout holds the answers of the table above and nothing else. When the exit code is 0 or 1, stderr stays empty. There are no colors, no version command and no help command: `--help` is typed wrong, like any other unknown word, and the message on stderr then says how to type it.
  * <a id="s14"></a>**S14 v1 A key can end by itself.** After `put K V ttl SECONDS` the key is there until that many seconds have passed since the write was carried out, and from then on it is gone for every command, as if somebody had said `del K` at that moment: `get` doesn't find it, `scan` leaves it out, and an older value under the same key doesn't come back. The clock of the computer counts, also while no program runs or the computer is off. That a key ends is no write: the number stays as it is. Only the last write of a key says when it ends. So a `put` without `ttl` stays for good, and one with `ttl` starts anew. `get`, `scan`, `compact` and a restart don't make the time longer or shorter. Keys without a time are never touched by any of this. A key that has ended takes no room any more after the next `compact`.
    *Depends on:* [S4 v2](#s4)
@@ -93,15 +217,15 @@ index 1349bb2..50bf2f7 100644
  * One command, and one line of a `load`, goes by one moment. It is taken once the command has its turn and has read the file, so waiting for others uses up no time of the value. A `scan` whose answer is read slowly still shows what was there at that moment. Lines of a `load` that came together may go by the same moment, and all lines of a `batch` do: their times begin once stdin has ended and it is their turn.
  * What is stored is the moment of the end, in milliseconds since the start of 1970, and not how long it takes until then. If somebody sets the clock of the computer forward, keys end earlier. If somebody sets it back, they end later, and one that was gone can be there again until its time comes once more. If somebody says `compact` while the clock is wrong, what is gone by that clock is gone for good. More is not promised for a clock that is wrong or was changed. But an older value never comes back, and a key without a time is never touched.
 -* `minikv.data` only grows until somebody says `compact`. A key that has ended still takes its room until then. That needs room for the new file beside the old one.
-+* A write is added at the end of `minikv.data`. When it is safe and the file has got too big ([S18](#s18)), the same command does what `compact` does, before its `ok`. A key that has ended still takes its room until then, and since only writes tidy, a store that nobody writes to stays as big as it is. `compact` is still there and makes the files as small as they can be.
-+* Tidying needs room for the new file beside the old one, and takes about as long as a `compact`. It comes only after at least 2,000,000 bytes and as many as the new file has were written since the last time, or were in the file before there was tidying. [S10](#s10) holds for a command that tidies too. Other programs wait for it as for every write.
++* A write is added at the end of `minikv.data`. If the file would get too big by that ([S18](#s18)), the command makes a new file instead, as `compact` does, with everything that is there after the write. So a store never grows because of commands that are killed while they tidy. When a command has ended, nothing goes on. A key that has ended still takes its room until then, and since only writes tidy, a store that nobody writes to stays as big as it is. `compact` is still there and makes the files as small as they can be.
++* Tidying needs room for the new file beside the old one, and takes about as long as a `compact`. Before it comes again, about as many bytes have to be written, replaced or deleted as the new file has, and 2,000,000 more. [S10](#s10) holds for a command that tidies too. With a much bigger store such a write takes a second or two, and with a very big one it may be more. Other programs wait for it as for every write.
  * The first `put`, `del`, `load` or `compact` also makes the folders above `<dir>` if they are missing, and so does the first `batch` that has no wrong line. `load` makes the folder even if no line comes. Whether a `batch` without any line makes it is left open.
  * A line for `load` ends with a line feed, and nothing else is taken off: a carriage return is part of the value. The last line may end without one. `put K` without a space behind K is wrong, `put K ` with nothing behind the space stores an empty value. An empty line is wrong.
  * If an answer can't be written to stdout, because the reader has gone or a disk is full, the program stops with exit code 3. `load` carries out no further lines then. A `batch` whose `ok` can't be written has been carried out. If a `batch` has a wrong line and there is trouble with the store as well, the exit code may be 2 or 3. If stdout was closed before the start (`>&-`), nobody wants to see the answers: everything goes on as usual, with the usual exit codes.
  * What a **Disk** promises, and all the store may rely on: after a loss of power, everything is there that was written before the last `sync` of that file that went well. Bytes that were written or cut off after it may be old, new or anything else, each on its own, and the file may have any length between. After a `sync` that failed, a later one doesn't make up for it: bytes from before the failure have to be written again. A new, renamed or removed name may be back to what it was at the last `sync_folder` that went well, but never names half of a file. A `sync_folder` that goes well makes all names safe, also after one that failed.
  * After `Io` from `write`, `write_timed`, `write_batch`, `compact` or `refresh`, this `Store` refuses everything else but `get`, `keys` and `number`. A new `open` goes on.
 -* There is no flag to switch this off. For `batch` the command is the switch: who doesn't use it gets the same answers and the same files as before. The store was the first version, and nothing existed that it could break. For keys that end, the word `ttl` is the switch: who doesn't use it gets the same answers and the same files as before, but for lines of a `load` whose value ends with ` ttl ` and digits.
-+* There is no flag to switch this off. The files get small by themselves from now on, because the user asked for just that, and every version since the first can go on with a tidied file as [S15](#s15) says. For `batch` the command is the switch: who doesn't use it gets the same answers and the same files as before. The store was the first version, and nothing existed that it could break. For keys that end, the word `ttl` is the switch: who doesn't use it gets the same answers and the same files as before, but for lines of a `load` whose value ends with ` ttl ` and digits.
++* There is no flag to switch this off. The files get small by themselves from now on, because the user asked for just that, and every version since the first can go on with a tidied file as [S15](#s15) says. For `batch` the command is the switch: who doesn't use it gets the same answers as before. The store was the first version, and nothing existed that it could break. For keys that end, the word `ttl` is the switch: who doesn't use it gets the same answers as before, but for lines of a `load` whose value ends with ` ttl ` and digits.
  * The layout of `minikv.data` has a version in it. A later program can read these files, or says that it can't.
  * A `put` with `ttl` is a new kind of record, and all else in the layout stays. The first version doesn't know that kind: it says that the file is damaged, with exit code 3, and changes nothing. Only a first such `put` that was cut short before its `ok` can go unnoticed there, and is dropped then by the next write of that version. After all such keys have ended or were replaced or deleted, a `compact` by this version makes a file that the first one reads again.
  * The records of a `batch` say that they belong together, all but the last one. The versions without `batch` don't know such records: they say that the file is damaged, with exit code 3, and change nothing. A `batch` that was cut short before its `ok` can go unnoticed there, but is never there by halves. After a `compact` by this version nothing of that is left in the file. A `batch` with one line leaves the same as a single `put` or `del`.
@@ -122,7 +246,7 @@ index 1349bb2..50bf2f7 100644
  * Two commands that see the same moment. Between a `get` of one key and a `get` of another one, somebody's `batch` can be carried out. A single `scan` shows all of a `batch` or nothing of it.
  * Noticing that the program that writes the lines of a `batch` stopped too early. Where stdin ends, the `batch` ends.
 diff --git a/human/contracts/store.toml b/human/contracts/store.toml
-index 62f609d..0d92cf1 100644
+index 62f609d..d6e62a0 100644
 --- a/human/contracts/store.toml
 +++ b/human/contracts/store.toml
 @@ -104,7 +104,7 @@ rust = "fn(&Store<D>) -> Vec<Vec<u8>>"
@@ -130,7 +254,7 @@ index 62f609d..0d92cf1 100644
  name = "write"
  takes = ["some changes, in their order"]
 -returns = "the number of the last one, once all of them are safe on the disk. If the power goes before that, the first ones may be there and the rest not, but none by halves"
-+returns = "the number of the last one, once all of them are safe on the disk. If the power goes before that, the first ones may be there and the rest not, but none by halves. If the file has got too big by then, it is made small before the call returns, and it is no error if that fails"
++returns = "the number of the last one, once all of them are safe on the disk. If the power goes before that, the first ones may be there and the rest not, but none by halves. If the file would get too big by that, a new and small one takes its place, and it is no error if only that fails"
  errors = "Limit, Damaged, Io"
  example = "put `milk` `2`, then del `bread`, in a new store: 2"
  rust = "fn(&mut Store<D>, &[Change]) -> Result<u64, Error>"
