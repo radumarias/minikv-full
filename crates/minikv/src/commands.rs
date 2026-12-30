@@ -172,7 +172,7 @@ fn load(dir: &Path, input: impl Read, out: &mut impl Output) -> Result<u8, Stop>
         let _lock = lock(dir).map_err(trouble)?;
         Store::open(Folder::new(dir, true))?
     };
-    let mut lines = Lines::new(input);
+    let mut lines = Lines::new(input, usize::MAX);
     let mut done = 0;
     while let Some(texts) = lines.next().map_err(trouble)? {
         let (right, wrong) = up_to_the_first_wrong(&texts);
@@ -192,7 +192,7 @@ fn load(dir: &Path, input: impl Read, out: &mut impl Output) -> Result<u8, Stop>
 /// All lines of a batch, once stdin has ended. Nobody has to wait for that.
 // rule: S17 v1
 fn read_batch(input: impl Read) -> Result<Vec<Write>, Stop> {
-    let mut lines = Lines::new(input);
+    let mut lines = Lines::new(input, MOST_BYTES);
     let mut writes = vec![];
     let wrong = |number, what| Stop::Typed(format!("line {number} is wrong: {what}. Nothing was carried out"));
     while let Some(texts) = lines.next().map_err(trouble)? {
@@ -200,7 +200,7 @@ fn read_batch(input: impl Read) -> Result<Vec<Write>, Stop> {
             let number = writes.len() + 1;
             writes.push(line_of_batch(text, number).map_err(|what| wrong(number, what))?);
         }
-        if lines.bytes() > MOST_BYTES {
+        if lines.are_too_many() {
             return Err(wrong(writes.len(), "a batch has at most 100,000,000 bytes"));
         }
     }

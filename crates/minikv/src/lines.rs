@@ -57,42 +57,42 @@ pub(crate) fn seconds(digits: &[u8]) -> u64 {
     digits.iter().try_fold(0u64, |all, b| all.checked_mul(10)?.checked_add(digit(b)?)).unwrap_or(0)
 }
 
-/// Whether nothing that follows can make this line right. Any number of zeros may stand in front of the SECONDS.
-// rule: S7 v2
-fn is_too_long(line: &[u8]) -> bool {
-    let right = |(before, digits): (&[u8], &[u8])| before.len() + TTL.len() <= LONGEST && digits.iter().skip_while(|b| **b == b'0').count() <= 10;
-    line.len() > LONGEST && !split_time(line).is_some_and(right)
-}
-
 /// Hands out the lines that are there, and waits only if there is none.
 pub(crate) struct Lines<R> {
     input: R,
     /// What was read and not handed out yet. No line in it is whole.
     rest: Vec<u8>,
     ended: bool,
+    /// How many bytes were read so far, and how many may be read at most.
     bytes: usize,
+    most: usize,
+    /// If this isn't 0, `rest` is right up to here if only digits follow, and ends here with zeros in front of them.
+    zeros: usize,
 }
 
 impl<R: Read> Lines<R> {
-    pub(crate) fn new(input: R) -> Self {
-        Lines { input, rest: vec![], ended: false, bytes: 0 }
+    /// Reads no further once there were more than `most` bytes, line breaks and all.
+    pub(crate) fn new(input: R, most: usize) -> Self {
+        Lines { input, rest: vec![], ended: false, bytes: 0, most, zeros: 0 }
     }
 
-    /// How many bytes were read so far, line breaks and all.
-    pub(crate) fn bytes(&self) -> usize {
-        self.bytes
+    /// Whether there were more bytes than allowed. Then the last line that was handed out may be cut off.
+    // rule: S17 v1
+    pub(crate) fn are_too_many(&self) -> bool {
+        self.bytes > self.most
     }
 
     /// All whole lines that came with the next piece of input, at least one. Nothing at the end.
     /// A line that is too long to be right, also with a time, is handed out before its end has come.
-    // rule: S5 v2
+    // rule: S5 v2, S17 v1
     pub(crate) fn next(&mut self) -> Result<Option<Vec<Vec<u8>>>> {
-        while !self.ended && !is_too_long(&self.rest) {
+        while !self.ended && !self.are_too_many() && self.can_be_right() {
             let before = self.rest.len();
             self.read_piece()?;
             if let Some(last) = self.rest[before..].iter().rposition(|b| *b == b'\n') {
                 let rest = self.rest.split_off(before + last + 1);
                 let whole = std::mem::replace(&mut self.rest, rest);
+                self.zeros = 0;
                 let lines = whole[..whole.len() - 1].split(|b| *b == b'\n');
                 return Ok(Some(lines.map(<[u8]>::to_vec).collect()));
             }
@@ -100,6 +100,29 @@ impl<R: Read> Lines<R> {
         // The last line counts also without a line feed.
         let last = std::mem::take(&mut self.rest);
         Ok((!last.is_empty()).then(|| vec![last]))
+    }
+
+    /// Whether `rest` can be the beginning of a right line. Any number of zeros may stand in front of the SECONDS, and they
+    /// are looked at only once, because there may be very many.
+    // rule: S7 v2
+    fn can_be_right(&mut self) -> bool {
+        if self.rest.len() <= LONGEST {
+            return true;
+        }
+        let digits = if self.zeros > 0 {
+            &self.rest[self.zeros..]
+        } else {
+            match split_time(&self.rest) {
+                Some((before, digits)) if before.len() + TTL.len() <= LONGEST => digits,
+                _ => return false,
+            }
+        };
+        let zeros = digits.iter().take_while(|b| **b == b'0').count();
+        let others = &digits[zeros..];
+        if others.is_empty() {
+            self.zeros = self.rest.len();
+        }
+        others.len() <= 10 && others.iter().all(u8::is_ascii_digit)
     }
 
     fn read_piece(&mut self) -> Result<()> {
@@ -121,7 +144,7 @@ impl<R: Read> Lines<R> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Lines, LONGEST};
+    use super::{Lines, LONGEST, PIECE};
     use std::io::Read;
 
     /// Gives its pieces one by one.
@@ -141,7 +164,7 @@ mod tests {
     // rule: S5 v2
     #[test]
     fn lines_come_as_soon_as_they_are_whole() {
-        let mut lines = Lines::new(Pieces(vec![b"a\nb\nc", b"d", b"\n", b"\n\ne"]));
+        let mut lines = Lines::new(Pieces(vec![b"a\nb\nc", b"d", b"\n", b"\n\ne"]), 100);
         let mut next = || lines.next().unwrap().map(|l| l.iter().map(|l| String::from_utf8(l.clone()).unwrap()).collect::<Vec<_>>());
         assert_eq!(next().unwrap(), ["a", "b"]);
         assert_eq!(next().unwrap(), ["cd"]);
@@ -153,9 +176,16 @@ mod tests {
     // rule: S5 v2
     #[test]
     fn a_line_without_an_end_is_not_read_forever() {
-        let mut lines = Lines::new(std::io::repeat(b'x'));
+        let mut lines = Lines::new(std::io::repeat(b'x'), usize::MAX);
         assert!(lines.next().unwrap().unwrap()[0].len() > LONGEST);
         let ones = b"put a 1 ttl ".chain(std::io::repeat(b'1'));
-        assert!(Lines::new(ones).next().unwrap().unwrap()[0].len() > LONGEST);
+        assert!(Lines::new(ones, usize::MAX).next().unwrap().unwrap()[0].len() > LONGEST);
+        let zeros = |end: &'static [u8]| b"put a 1 ttl ".chain(std::io::repeat(b'0').take(5_000_000)).chain(end).chain(std::io::repeat(b'0'));
+        for end in [b"5".as_slice(), b"s", b" "] {
+            assert!(Lines::new(zeros(end), usize::MAX).next().unwrap().unwrap()[0].len() > 5_000_000);
+        }
+        let mut limited = Lines::new(zeros(b""), 7_000_000);
+        let read = limited.next().unwrap().unwrap()[0].len();
+        assert!(limited.are_too_many() && read > 7_000_000 && read <= 7_000_000 + PIECE);
     }
 }
