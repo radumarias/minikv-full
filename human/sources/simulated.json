@@ -62,5 +62,13 @@
   "where": "the answer to the third proposal for issue 6",
   "at": "2026-12-30T09:13Z",
   "about": "A value that is replaced only if it is still the old one, S20 and N13, and version 2 of N4: the guesses, the clashes, the criteria and the yes."
+ },
+ {
+  "id": "ends-on-nodes-yes",
+  "who": "simulated",
+  "tool": "written answers",
+  "where": "the answer to the second proposal for issue 7",
+  "at": "2026-12-30T11:07Z",
+  "about": "Keys that end on nodes too, N14, version 3 of N4 and version 2 of N1, N3, N9 and N13: the guesses, the clashes, the criteria and the yes."
  }
 ]

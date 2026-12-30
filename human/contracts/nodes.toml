@@ -36,7 +36,7 @@ variant = [
 on = "Node"
 name = "open"
 takes = ["a disk", "the ID of the node", "how many nodes the group has", "any number, from which everything comes that has to look random"]
-returns = "the node as its files say. An empty folder is a new node. The **Disk** is one that belongs to this node alone"
+returns = "the node as its files say. An empty folder is a new node. The **Disk** is one that belongs to this node alone. Its clock says when keys end"
 errors = "Damaged, Io"
 example = "open an empty folder as node 0 of 3: a node that knows nothing yet"
 rust = "fn(D, usize, usize, u64) -> Result<Node<D>, Error>"
@@ -61,7 +61,7 @@ rust = "fn(&mut Node<D>, usize, &[u8])"
 on = "Node"
 name = "work"
 takes = ["the time in milliseconds, from any start on, which never goes back"]
-returns = "all that has to go out, once everything that it promises is safe on the disk. It wants to be called soon after each `line` and `message`, and every 50 milliseconds anyway"
+returns = "all that has to go out, once everything that it promises is safe on the disk. It wants to be called soon after each `line` and `message`, and every 50 milliseconds anyway. This time is only for how long something takes. For keys that end it looks at the clock of the **Disk**"
 errors = "Damaged, Io. The node has to end then"
 example = "after `put milk 2` a message for each of the others, and once one of two has said that it has it: the answer 17, `ok 1`"
 rust = "fn(&mut Node<D>, u64) -> Result<Vec<Out>, Error>"
@@ -75,6 +75,11 @@ example = "`minikv shop node 0 pc1:7000,pc2:7000,pc3:7000` on pc1, the same with
 say = "put K V"
 answer = "as a line to a node: `ok N` once the write is safe on the disks of more than half of the nodes, or `retry`"
 example = "`put milk 2` in a new group: `ok 1`"
+
+[[command]]
+say = "put K V ttl SECONDS"
+answer = "as a line to a node: `ok N` like the one above, or `retry`. The key is gone by itself that many seconds later"
+example = "`put lock anna ttl 30`: `ok 1`. After 40 seconds `get lock` is `none` on every node that can answer"
 
 [[command]]
 say = "del K"
