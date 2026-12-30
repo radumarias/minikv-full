@@ -18,6 +18,59 @@ index 4e364d3f..c0193d2d 100644
 +| [S26](../human/contracts/store.md#s26) Count says how many | 1 |  |  |  |  |
  | [S11](../human/contracts/store.md#s11) Damage is told | 2 | [is_the_known_one_and_goes_on](../crates/minikv/src/checksum.rs)<br>[from_bytes](../crates/minikv/src/layout.rs)<br>[fits](../crates/minikv/src/layout.rs)<br>[value_at](../crates/minikv/src/reading.rs)<br>[checked_value](../crates/minikv/src/reading.rs)<br>[at](../crates/minikv/src/reading.rs)<br>[read](../crates/minikv/src/reading.rs)<br>[read_rest](../crates/minikv/src/reading.rs)<br>[write_note](../crates/minikv/src/store.rs) | [stores_of_which_there_is_no_copy](../crates/minikv/tests/backup.rs)<br>[damage_that_the_copying_finds](../crates/minikv/tests/backup.rs)<br>[every_byte_that_changes](../crates/minikv/tests/damage.rs)<br>[every_length_that_is_too_short_and_a_lost_file](../crates/minikv/tests/damage.rs)<br>[the_small_files_can_not_mislead](../crates/minikv/tests/damage.rs)<br>[damage_that_comes_after_the_first_look](../crates/minikv/tests/damage.rs)<br>[several_blows_at_once](../crates/minikv/tests/damage.rs)<br>[the_example_of_the_user](../crates/minikv/tests/repair.rs)<br>[a_short_life](../crates/minikv/tests/small.rs)<br>[a_damaged_store_says_neither](../crates/minikv/tests/swap.rs)<br>[damage_that_the_tidying_finds](../crates/minikv/tests/tidy.rs)<br>[a_load_that_finds_damage_while_it_tidies](../crates/minikv/tests/tidy.rs)<br>[a_damaged_file_stops_every_command](../crates/minikv/tests/trouble.rs)<br>[fuzz_target](../fuzz/fuzz_targets/damage.rs) |  | yes |
  | [S12](../human/contracts/store.md#s12) A disk that fails is told | 2 | [or_never_again](../crates/minikv/src/store.rs)<br>[settle](../crates/minikv/src/store.rs)<br>[make_small](../crates/minikv/src/store.rs)<br>[replace](../crates/minikv/src/store.rs) | [trouble_at_every_call](../crates/minikv/tests/backup.rs)<br>[no_room_for_the_copy](../crates/minikv/tests/backup.rs)<br>[all_or_none_after_every_kind_of_trouble](../crates/minikv/tests/batch.rs)<br>[a_batch_that_does_not_fit](../crates/minikv/tests/batch.rs)<br>[after_an_error_only_looking_goes_on](../crates/minikv/tests/calls.rs)<br>[an_error_at_every_point](../crates/minikv/tests/simulated.rs)<br>[stories_of_many_blows](../crates/minikv/tests/simulated.rs)<br>[limits_and_errors_of_the_call](../crates/minikv/tests/swap.rs)<br>[trouble_at_every_call](../crates/minikv/tests/swap.rs)<br>[every_kind_of_trouble_while_it_tidies](../crates/minikv/tests/tidy.rs)<br>[no_room_for_another_file](../crates/minikv/tests/tidy.rs)<br>[a_new_file_that_can_not_be_made](../crates/minikv/tests/tidy.rs)<br>[a_disk_without_room](../crates/minikv/tests/trouble.rs)<br>[answers_that_nobody_can_get](../crates/minikv/tests/trouble.rs) | [story](../crates/testkit/src/story.rs) | yes |
+diff --git a/human/changes/0010-count.md b/human/changes/0010-count.md
+new file mode 100644
+index 00000000..51675969
+--- /dev/null
++++ b/human/changes/0010-count.md
+@@ -0,0 +1,47 @@
++> **HUMAN PART, AI-SIMULATED.** An AI plays the person here. The agent that proposed the contract put this page together from the person's written answers.
++
++# 10. Count
++
++The contract: [Store](../contracts/store.md), S26, and [Nodes](../contracts/nodes.md), version 5 of N9. The issue: [0010-count](../../issues/0010-count.md). What a page like this has to hold comes from [the start](../sources/README.md#start).
++
++## The brief
++
++> I want to know how many things are in a store without printing them all. `minikv <dir> count` prints the number. `minikv <dir> count PREFIX` counts only the keys that start with PREFIX. For example, with milk, milkshake and eggs in the store, `count` prints 3 and `count milk` prints 2.
++
++[INTERFACE.md](../../INTERFACE.md) came with the brief and says how it is used.
++
++## The guesses and the answers
++
++| Guess of the agent | What the person said |
++|---|---|
++| 1. Where there is no store, `count` prints 0 with exit code 0, also if the name of the folder is mistyped | "Yes, 0 with exit code 0, and make nothing." |
++| 2. An empty PREFIX counts everything | "Yes, all keys." |
++| 3. It is as fast as a `scan`, and not faster, and it also ends with 3 if a key is damaged that it wouldn't count | "Fine. A few seconds for a big store are fine, and with damage it is always 3." See the clash below |
++| 4. No keys is no error: 0, with exit code 0 | "Yes." |
++| 5. A key that has ended by its `ttl` isn't counted | "Yes, what has ended doesn't count." |
++| 6. PREFIX is taken as it is | "Yes, capital and small letters are different, and nothing stands for something else." |
++| 7. From the folder of a stopped node it counts what `scan` shows there, and from a running one it is exit code 3 | "Fine, both." |
++| 8. Only as a command, not over the network, and not as a line for `load` or `batch` | "Yes, only as a command." |
++| 9. A PREFIX that is longer than a key can be prints 0 | "Yes, 0: no key starts with it, so that is the true number." |
++
++## The clash and the answer
++
++Another agent checked the proposal. The agent that proposed it got only the answer.
++
++| Where | What the person said | What it became |
++|---|---|---|
++| 1. Damage that `scan` can make up for | "S26 says that `count` tells damage with exit code 3 in every case, and also that it goes as `scan` does. If only one of the two pages at the beginning is damaged and the other one says the same, `scan` still answers, with 0. My answer: `count` ends with 3 exactly when `scan` does because of damage, without a number, also if the damaged place belongs to a key that it wouldn't count." | S26 |
++
++To the criteria: "5: nobody can type a PREFIX with the byte 0x00, because the system doesn't let it. Take that byte out of the PREFIX and say so in the criterion. A key with 0x00 in it, put there by a `load`, is counted by `count` and by a PREFIX that ends before that byte. 7: it prints as many as there are keys in what `scan` shows, not lines, because a value can have a line break in it. The others say what I mean."
++
++And one more thing on the page of the store: "under what is out of scope it still says that `repair` doesn't tell how many writes it left out and prints only the number of the last one. That is out of date since I asked for the line on stderr. Put that sentence right with this change. Nothing else about `repair` changes."
++
++## Acceptance criteria
++
++1. **S26** *Given* a store with `milk`, `milkshake` and `eggs`, *when* somebody says `count`, `count milk`, `count milks`, `count Milk`, `count tea` and `count ""`, *then* it prints 3, 2, 1, 0, 0 and 3, each with a line break and nothing else, and the exit code is always 0.
++2. **S26, S14** *Given* `put a 1`, `put ab 1 ttl 2`, `put b 1`, a second `put a 2` and `del b`, *when* somebody says `count` and `count a`, *then* both print 2, and 2 seconds later both print 1. After `put b 1`, `count` prints 2 again.
++3. **S26, S8** *Given* a folder that isn't there, or one without a store, *when* somebody says `count` or `count a`, *then* it prints 0 with exit code 0, and nothing is made. *Given* a store, *then* every file in it is the same after `count` as before, byte by byte.
++4. **S26, S11** *Given* a store with a changed byte in the value of `eggs`, *when* somebody says `count` or `count milk`, *then* it prints nothing on stdout and ends with 3.
++5. **S26** *Given* keys with bytes that are no text, such as 0xff and a line break, and keys of 1024 bytes, *when* somebody counts with a PREFIX of such bytes, *then* the number is that of the keys that begin with exactly these bytes. A PREFIX can't have the byte 0x00 in it, because the system doesn't let anybody type it. But a key `a`, 0x00, `b` that a `load` has stored is counted by `count` and by `count a`. A PREFIX of 1025 bytes prints 0. `count a b` ends with exit code 2 and prints nothing on stdout.
++6. **S26, S9, S10** *Given* a store with 100,000 keys, *when* somebody says `count` or `count` with a PREFIX, *then* it answers in less than 5 seconds. *When* `batch` puts and deletes 10 keys at once meanwhile, again and again, *then* every number is one from before or after a whole `batch`.
++7. **N9, S26** *Given* a node that was stopped 5 seconds after its last write, *when* somebody says `count` or `count PREFIX` on its folder, *then* it prints as many as there are keys in what `scan` shows there, with exit code 0, and no file of the node changed. While the node runs, `count` ends with 3.
 diff --git a/human/contracts/CONTRACTS.md b/human/contracts/CONTRACTS.md
 index b5817c93..e839796a 100644
 --- a/human/contracts/CONTRACTS.md
@@ -78,7 +131,7 @@ index 4fc09dae..9a16bdd9 100644
  * Doing a write at most once although the client sends it again. A `put` that is sent again after `retry` can count twice, and in between somebody else may have written the same key. A `swap` can count twice only if somebody has stored OLD again in between.
  * A `swap` from a value with a space in it. In a line OLD can't have one, so on a node such a value can be stored by a `swap`, but not replaced by one.
 diff --git a/human/contracts/store.md b/human/contracts/store.md
-index 222a5cf0..9c8fb1d1 100644
+index 222a5cf0..443f0102 100644
 --- a/human/contracts/store.md
 +++ b/human/contracts/store.md
 @@ -2,11 +2,11 @@
@@ -109,7 +162,7 @@ index 222a5cf0..9c8fb1d1 100644
  * <a id="s25"></a>**S25 v1 Nobody else can read the copy.** Who can't read the files of the store in `<dir>` can't read those of the copy either, as far as that goes by the rights of files and folders for their owner, their group and all others. That holds for `.unfinished` too, at every moment. Whoever makes the copy can read and write it. Beyond that nobody has more rights in it than in a new store that the same user makes. If the disk with FOLDER knows no such rights, the copy is made all the same.
    *Depends on:* [S24 v1](#s24)
 +* <a id="s26"></a>**S26 v1 Count says how many.** `minikv <dir> count` prints how many keys there are: as many as `scan` would show at the same moment. `minikv <dir> count PREFIX` prints how many of these begin with PREFIX, byte by byte, so capital and small letters are different, and no character stands for others. The key PREFIX itself is one of them. The answer is the number in digits, without zeros in front, and a line break, and the exit code is 0, also if the number is 0. An empty PREFIX counts all keys, and one that is longer than any key can be counts none. Two or more arguments behind `count` are typed wrong ([S7](#s7)).
-+  Everything that these rules say of `scan` holds for `count`, too: it goes by one moment, it doesn't count keys whose time is over ([S14](#s14)), it changes nothing, and a folder that isn't there or has no store in it has 0 keys ([S8](#s8)). It holds up nobody that waits for its turn for longer than a `scan` does ([S9](#s9)), takes no longer ([S10](#s10)), and tells damage with exit code 3 and without a number ([S11](#s11)), also if the damaged place belongs to a key that it wouldn't count.
++  Everything that these rules say of `scan` holds for `count`, too: it goes by one moment, it doesn't count keys whose time is over ([S14](#s14)), it changes nothing, and a folder that isn't there or has no store in it has 0 keys ([S8](#s8)). It holds up nobody that waits for its turn for longer than a `scan` does ([S9](#s9)), and takes no longer ([S10](#s10)). If the store is damaged, it ends with exit code 3 and without a number exactly when `scan` ends with 3 because of the damage ([S11](#s11)), also if the damaged place belongs to a key that it wouldn't count. Where `scan` still answers, because the rest of the file makes up for the damage, `count` does, too.
 +  *Depends on:* [S4 v2](#s4), [S7 v2](#s7), [S8 v1](#s8), [S9 v1](#s9), [S10 v1](#s10), [S11 v2](#s11), [S14 v1](#s14)
  
  ## 4. Constraints
@@ -131,11 +184,13 @@ index 222a5cf0..9c8fb1d1 100644
  * The layout of `minikv.data` has a version in it. A later program can read these files, or says that it can't.
  * A `put` with `ttl` is a new kind of record, and all else in the layout stays. The first version doesn't know that kind: it says that the file is damaged, with exit code 3, and changes nothing. Only a first such `put` that was cut short before its `ok` can go unnoticed there, and is dropped then by the next write of that version. After all such keys have ended or were replaced or deleted, a `compact` by this version makes a file that the first one reads again.
  * The records of a `batch` say that they belong together, all but the last one. The versions without `batch` don't know such records: they say that the file is damaged, with exit code 3, and change nothing. A `batch` that was cut short before its `ok` can go unnoticed there, but is never there by halves. After a `compact` by this version nothing of that is left in the file. A `batch` with one line leaves the same as a single `put` or `del`.
-@@ -242,9 +248,10 @@ classDiagram
+@@ -241,10 +247,11 @@ classDiagram
+ 
  * Getting back single writes from behind the first damaged one, or values out of a store that `repair` refuses. The damaged file is still there for somebody who wants to look into it.
  * Repairing a file that the disk can't read any more at all. `repair` ends with exit code 3 then, like every command.
- * Telling how a store was damaged, or how many writes `repair` left out. It prints only the number of the last one that it kept.
+-* Telling how a store was damaged, or how many writes `repair` left out. It prints only the number of the last one that it kept.
 -* A `repair` or `backup` in a line of a `load` or a `batch`. Such a line is wrong, as before.
++* Telling how a store was damaged. Which writes are lost, `repair` says on stderr only as far as that can still be seen ([S21](#s21)).
 +* A `repair`, `backup` or `count` in a line of a `load` or a `batch`. Such a line is wrong, as before.
  * Putting a copy back in the place of a store. A copy is a store: whoever wants it back moves or copies the folder.
  * Bringing an older copy up to date, or a copy of a part of the store. Each `backup` makes a whole new one.
