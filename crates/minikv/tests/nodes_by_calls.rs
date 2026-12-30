@@ -4,7 +4,7 @@ use minikv::nodes::{Node, Out, MAX_NODES};
 use minikv::store::Error;
 use proptest::prelude::*;
 use reference::Reference;
-use testkit::{group_story, Random, SimDisk};
+use testkit::{group_story, two_histories, Random, SimDisk};
 
 /// The only node of a group, with the time in milliseconds.
 struct Alone(Node<SimDisk>, u64);
@@ -152,6 +152,143 @@ fn an_old_leader_tells_nothing_old() {
     assert!(last.unwrap() < start + 3000, "the others work soon");
 }
 
+/// Some nodes of a group, each with its folder. Who ends isn't there any more.
+struct Few {
+    disks: Vec<SimDisk>,
+    nodes: Vec<Option<Node<SimDisk>>>,
+    now: u64,
+    /// For other random numbers in each start.
+    starts: u64,
+}
+
+impl Few {
+    fn new(count: usize) -> Few {
+        Few { disks: (0..count).map(|_| SimDisk::default()).collect(), nodes: (0..count).map(|_| None).collect(), now: 0, starts: 0 }
+    }
+
+    fn start(&mut self, who: &[usize]) {
+        for n in who {
+            self.starts += 1;
+            self.nodes[*n] = Some(Node::open(self.disks[*n].clone(), *n, self.disks.len(), self.starts).unwrap());
+        }
+    }
+
+    fn stop(&mut self, who: &[usize]) {
+        who.iter().for_each(|n| self.nodes[*n] = None);
+    }
+
+    fn there(&self) -> Vec<usize> {
+        (0..self.nodes.len()).filter(|n| self.nodes[*n].is_some()).collect()
+    }
+
+    /// Lets them talk for this time, with many a `put`, and returns who gave an `ok`.
+    fn talk(&mut self, time: u64) -> Vec<usize> {
+        let mut oks = vec![];
+        for step in 0..time / 5 {
+            self.now += 5;
+            for n in self.there() {
+                let node = self.nodes[n].as_mut().unwrap();
+                if step % 5 == 0 {
+                    node.line(step, b"put a 1");
+                }
+                let Ok(all) = node.work(self.now) else {
+                    self.nodes[n] = None;
+                    continue;
+                };
+                for out in all {
+                    match out {
+                        Out::Send(to, bytes) => self.nodes[to].iter_mut().for_each(|node| node.message(n, &bytes)),
+                        Out::Answer(_, text) => oks.extend(text.starts_with(b"ok ").then_some(n)),
+                    }
+                }
+            }
+        }
+        oks
+    }
+
+    /// The first ones of the group have a history, one of them loses its folder, and it begins again with those that didn't know it.
+    fn begin_twice(&mut self) {
+        let most = self.disks.len() / 2 + 1;
+        let first: Vec<usize> = (0..most).collect();
+        let second: Vec<usize> = [1].into_iter().chain(most..self.disks.len()).collect();
+        self.start(&first);
+        assert!(!self.talk(5000).is_empty());
+        self.stop(&first);
+        self.disks[1] = SimDisk::default();
+        self.start(&second);
+        assert!(!self.talk(6000).is_empty());
+    }
+}
+
+/// Node 0 has an older history. The others wait for each other after a loss of power, and it is there.
+// rule: N5 v2, N7 v1, N12 v1
+#[test]
+fn one_with_an_older_history_ends_nobody_else() {
+    for count in [3, 5] {
+        let mut few = Few::new(count);
+        few.begin_twice();
+        let before = few.disks[0].everything();
+        let last = count - 1;
+        few.stop(&few.there());
+        let here: Vec<usize> = (0..last).filter(|n| *n != 2).collect();
+        few.start(&here);
+        assert!(few.talk(8000).is_empty(), "too few have the same history");
+        assert_eq!(few.there(), here);
+        few.start(&[last]);
+        let oks = few.talk(5000);
+        assert!(!oks.is_empty() && !oks.contains(&0));
+        assert_eq!(few.there(), [&here[1..], &[last]].concat());
+        assert!(few.disks[0].everything() == before);
+    }
+}
+
+/// Node 0 comes back, and of the others there is only one that has worked with a third one before.
+// rule: N7 v1
+#[test]
+fn who_comes_back_to_one_that_has_worked_ends() {
+    let mut few = Few::new(3);
+    few.begin_twice();
+    few.stop(&[2]);
+    let before = few.disks[0].everything();
+    few.start(&[0]);
+    assert!(few.talk(5000).is_empty());
+    assert_eq!(few.there(), [1]);
+    assert!(few.disks[0].everything() == before);
+}
+
+/// The group is stopped at each moment while it begins for the second time, and only one of the two comes back, together with the
+/// one that has the older history. Either the two work, or they need the third one: because node 1 has lost its folder and waits
+/// for it, or because only it can say which of two histories counts.
+// rule: N5 v2, N7 v1
+#[test]
+fn a_second_beginning_that_was_cut_short() {
+    let (mut works, mut ends) = (0, 0);
+    for (time, back) in (2700..3700).step_by(20).flat_map(|time| [(time, 1), (time, 2)]) {
+        let mut few = Few::new(3);
+        few.start(&[0, 1]);
+        assert!(!few.talk(5000).is_empty());
+        few.stop(&[0, 1]);
+        few.disks[1] = SimDisk::default();
+        few.start(&[1, 2]);
+        few.talk(time);
+        few.stop(&[1, 2]);
+        let before = few.disks[0].everything();
+        few.start(&[0, back]);
+        if !few.talk(10_000).is_empty() {
+            works += 1;
+            continue;
+        }
+        assert_eq!(few.there(), [0, back], "after {time} ms");
+        few.start(&[3 - back]);
+        assert!(!few.talk(10_000).is_empty(), "after {time} ms with node {back}");
+        if few.there() == [1, 2] {
+            ends += 1;
+            assert!(few.disks[0].everything() == before, "after {time} ms with node {back} the files have changed");
+        }
+    }
+    assert!(works > 0 && ends > 0, "{works} and {ends}");
+}
+
 // rule: N12 v1, N8 v1
 #[test]
 fn bytes_that_no_node_could_have_sent() {
@@ -234,14 +371,30 @@ fn damage_is_never_answered_from() {
     panic!("nobody noticed the damage");
 }
 
+/// Tells the stories of these seeds, four at the same time.
+fn tell<T: Send>(seeds: std::ops::Range<u64>, story: fn(u64) -> Result<T, String>) -> Vec<T> {
+    std::thread::scope(|scope| {
+        let some = |part: usize| {
+            let seeds = seeds.clone().skip(part).step_by(4);
+            scope.spawn(move || {
+                seeds.map(|seed| story(seed).unwrap_or_else(|what| panic!("seed {seed}: {what}"))).collect::<Vec<_>>()
+            })
+        };
+        let threads: Vec<_> = (0..4).map(some).collect();
+        threads.into_iter().flat_map(|thread| thread.join().unwrap()).collect()
+    })
+}
+
 // rule: N1 v1, N2 v1, N3 v1, N5 v2, N6 v1, N7 v1, N11 v1
 #[test]
 fn stories_of_groups() {
-    let told: Vec<_> = std::thread::scope(|scope| {
-        let some = |part: u64| scope.spawn(move || (0..40).map(|n| (4 * n + part, group_story(4 * n + part))).collect::<Vec<_>>());
-        (0..4).map(some).collect::<Vec<_>>().into_iter().flat_map(|t| t.join().unwrap()).collect()
-    });
-    for (seed, told) in told {
-        told.unwrap_or_else(|what| panic!("seed {seed}: {what}"));
-    }
+    tell(0..160, group_story);
+}
+
+// rule: N5 v2, N7 v1, N12 v1
+#[test]
+fn stories_of_two_histories() {
+    // The seed 137 is one where a write was gone without a word at first.
+    let told = tell(120..180, two_histories);
+    assert!(told.iter().any(|t| t.ends > 0) && told.iter().any(|t| t.gone > 0), "nothing happened");
 }

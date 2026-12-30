@@ -96,6 +96,14 @@ impl Group {
         assert!(Command::new("kill").args([what, &id]).status().unwrap().success());
     }
 
+    /// How much memory a node takes, in kilobytes.
+    pub fn memory(&self, n: usize) -> u64 {
+        let id = self.running[n].as_ref().unwrap().id();
+        let all = std::fs::read_to_string(format!("/proc/{id}/status")).unwrap();
+        let line = all.lines().find_map(|l| l.strip_prefix("VmRSS:")).unwrap();
+        line.trim().trim_end_matches(" kB").parse().unwrap()
+    }
+
     /// One answer from one node, or nothing if it isn't there.
     pub fn ask(&self, n: usize, line: &str) -> Option<String> {
         Client::new(&self.list[n]).ok()?.ask(line)

@@ -305,6 +305,43 @@ fn very_many_connections() {
     assert_eq!(all[2].ask("get a").unwrap(), "none");
 }
 
+/// All seats are taken, and nobody has to go when another node comes.
+// rule: N8 v1
+#[test]
+fn a_node_takes_no_seat() {
+    let mut group = Group::new(2);
+    group.start(0);
+    sleep(seconds(1));
+    let mut all: Vec<Client> = (0..500).map(|_| Client::new(&group.list[0]).unwrap()).collect();
+    assert!(all.iter_mut().all(|client| client.ask("get a").unwrap() == "retry"));
+    sleep(seconds(11));
+    group.start(1);
+    sleep(seconds(5));
+    // Nobody else connects, because that one would push somebody out.
+    let answers: Vec<_> = all.iter_mut().map(|client| client.ask("get a").unwrap()).collect();
+    assert!(answers.iter().all(|a| *a == answers[0]));
+    let there = if answers[0] == "none" { 0 } else { 1 };
+    assert_eq!(group.ask(there, "get a").unwrap(), "none");
+}
+
+// rule: N8 v1
+#[test]
+fn who_reads_nothing_takes_little_room() {
+    let group = Group::started(1);
+    let leader = group.leader();
+    assert!(group.ask(leader, &format!("put large {}", "v".repeat(1_000_000))).unwrap().starts_with("ok "));
+    let many: Vec<Client> = (0..50)
+        .map(|_| {
+            let mut client = Client::new(&group.list[leader]).unwrap();
+            assert!(client.send(&b"get large\n".repeat(100)));
+            client
+        })
+        .collect();
+    sleep(seconds(3));
+    let memory = group.memory(leader);
+    assert!(memory < 130_000, "{memory} kB for {} clients", many.len());
+}
+
 // rule: N9 v1
 #[test]
 fn the_folder_belongs_to_the_node() {
@@ -355,6 +392,26 @@ fn writes_of_which_nobody_is_sure() {
         let said = String::from_utf8(out.stderr).unwrap();
         assert!(said.contains("newer"), "{said:?}");
     }
+}
+
+/// Somebody looks at the folder in peace, and the node starts all the same.
+// rule: N9 v1, N10 v1
+#[test]
+fn a_long_look_holds_up_no_node() {
+    let mut group = Group::started(1);
+    let large = "v".repeat(500_000);
+    for n in 0..4 {
+        number(&group.ask_all(&format!("put k{n} {large}")).1);
+    }
+    group.kill(0);
+    let look = command(&group.dir(0), &[b"scan"]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    sleep(seconds(1));
+    group.start(0);
+    number(&group.ask_all("put k0 new").1);
+    let out = look.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let right: String = (0..4).map(|n| format!("k{n}\t{large}\n")).collect();
+    assert!(out.stdout == right.as_bytes());
 }
 
 // rule: N9 v1
