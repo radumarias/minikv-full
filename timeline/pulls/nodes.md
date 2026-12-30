@@ -20,8 +20,12 @@ After: `minikv <dir> node ID ADDR,ADDR,...` runs one node of a group of up to 7.
 
 These stories fail on the first build and pass now. Four smaller findings are done too: a long `scan` doesn't hold up the start of a node any more, clients that read nothing take a third of the memory, another node takes no client's place, and the texts about the model are right.
 
-**Failed attempts:** 2. After the first one was green, one run of `quick` was red: with 500 clients the one to go was picked by milliseconds, in which many are equal. With it a test was corrected that damaged one of two pages by chance, and the generated list of rules was forgotten once. The second one is the first review, with two hidden tests that failed.
+**Failed attempts:** 3.
 
-**A question on the way:** the 10 seconds after a restart of all nodes couldn't hold for files with very many tiny writes. The person set a second limit, 5,000,000 writes (N5 v2).
+1. After the first attempt was green, a run of `quick` was red: with 500 clients the one to go was picked by milliseconds, in which many are equal. While it was fixed, a test was corrected that damaged one of two pages by chance, and the generated list of rules was forgotten once.
+2. The first review, with two hidden tests that failed, for N5 and N7.
+3. After the third attempt was green, `quick` was red again: a new test of the author, `a_node_takes_no_seat`, asked a node over a new connection after it had taken all 500 places itself. So it depended on which node led. It asks over the connections that are there now. The person was told, said to go on, and asks the reviewer to look whether this test still asks for the same.
+
+**Questions on the way:** the 10 seconds after a restart of all nodes couldn't hold for files with very many tiny writes. The person set a second limit, 5,000,000 writes (N5 v2). After the third failed attempt the person said yes to going on, and that a millisecond for a `put` is fine.
 
 **Undo:** the command `node` is the switch. Who doesn't use it gets the same answers and the same files as before. The versions before this one end with exit code 3 on the folder of a node.
