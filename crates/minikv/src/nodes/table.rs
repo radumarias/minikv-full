@@ -138,13 +138,13 @@ impl Table {
     }
 
     /// Forgets all keys whose time is over if the clock says this.
-    // rule: N9 v3, N14 v1
+    // rule: N9 v4, N14 v1
     pub(crate) fn forget_ended(&mut self, now: u64) {
         self.places.retain(|_, place| !place.has_ended(now));
     }
 
     /// All keys, sorted by their bytes.
-    // rule: N9 v3
+    // rule: N9 v4
     pub(crate) fn keys(&self) -> Vec<&Vec<u8>> {
         let mut keys: Vec<_> = self.places.keys().collect();
         keys.sort();

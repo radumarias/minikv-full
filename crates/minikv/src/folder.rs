@@ -106,7 +106,7 @@ impl Folder {
         Folder { path: path.to_path_buf(), writes, of_node: false, open: RefCell::default() }
     }
 
-    // rule: N9 v3
+    // rule: N9 v4
     pub(crate) fn of_node(path: &Path, writes: bool) -> Self {
         Folder { of_node: true, ..Folder::new(path, writes) }
     }

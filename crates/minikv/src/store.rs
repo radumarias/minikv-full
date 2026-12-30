@@ -304,6 +304,11 @@ impl<D: Disk> Store<D> {
         })
     }
 
+    /// STUB
+    pub fn backup(&self, _to: D) -> Result<u64, Error> {
+        Ok(0)
+    }
+
     /// Catches up with what another program wrote in the meantime.
     // rule: S9 v1
     pub fn refresh(&mut self) -> Result<(), Error> {

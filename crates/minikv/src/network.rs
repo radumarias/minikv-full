@@ -94,7 +94,7 @@ fn refused(what: String) -> Error {
 }
 
 /// Whether the folder belongs to a node.
-// rule: N9 v3
+// rule: N9 v4
 pub(crate) fn is_of_node(dir: &Path) -> bool {
     dir.join(NODE).symlink_metadata().is_ok()
 }
@@ -105,7 +105,7 @@ const LOOKING: Duration = Duration::from_secs(30);
 
 /// Holds the files of a node as long as it runs, or as long as somebody reads them. The file with the sentence for people is
 /// never replaced, so it can say who is there.
-// rule: N9 v3, N10 v1
+// rule: N9 v4, N10 v1
 pub(crate) fn hold(dir: &Path, alone: bool) -> io::Result<File> {
     let note = File::open(dir.join(NOTE))?;
     let start = Instant::now();
@@ -162,7 +162,7 @@ pub(crate) fn run(dir: &Path, id: usize, list: Vec<String>) -> Result<(), Error>
 }
 
 /// Takes the folder for this node, or finds out that it belongs to somebody else.
-// rule: N9 v3, N10 v1
+// rule: N9 v4, N10 v1
 fn own(dir: &Path, id: usize, list: &[String]) -> Result<(Node<Folder>, File), Error> {
     make(dir)?;
     let _lock = lock(dir)?;

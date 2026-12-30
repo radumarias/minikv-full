@@ -209,7 +209,7 @@ impl Seen {
 }
 
 /// What a node that was stopped knows. The folder is locked.
-// rule: N9 v3
+// rule: N9 v4
 fn look_at_node(dir: &Path) -> Result<Seen, Stop> {
     // Only as long as it reads. Afterwards everything that it still needs is in a file that is open.
     let _held = match hold(dir, false) {
@@ -227,7 +227,7 @@ fn look_at_node(dir: &Path) -> Result<Seen, Stop> {
 }
 
 /// A folder that belongs to a node is no store for anybody else. The folder is locked.
-// rule: N9 v3
+// rule: N9 v4
 fn to_write(dir: &Path) -> Result<Folder, Stop> {
     if is_of_node(dir) {
         let what = format!("the folder {} belongs to a node, and only the node writes there", dir.display());
