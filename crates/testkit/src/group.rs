@@ -38,7 +38,7 @@ const KEYS: [&str; 3] = ["a", "b", "c"];
 /// The trouble ends here, in milliseconds.
 const CALM: u64 = 20_000;
 /// Then fewer than half of the nodes end for good.
-const FEWER: u64 = CALM + 6_000;
+const FEWER: u64 = CALM + 12_000;
 const END: u64 = FEWER + 11_000;
 /// A client that asks everybody gets an answer in that time, if more than half are there.
 const PATIENCE: u64 = 10_000;
@@ -434,7 +434,7 @@ impl Group {
             return self.calm_down();
         }
         let n = self.random.below(self.count() as u64) as usize;
-        let quiet = self.whole.is_some_and(|since| self.now >= since + 3000);
+        let quiet = self.count() > 1 && self.whole.is_some_and(|since| self.now >= since + 3000);
         match self.random.below(9) {
             0 | 1 => self.kill(n),
             2 | 3 => {
@@ -468,7 +468,7 @@ impl Group {
 
     fn sleep(&mut self, n: usize) {
         self.told.sleeps += 1;
-        self.computers[n].asleep = self.now + self.random.below(6000);
+        self.computers[n].asleep = self.computers[n].asleep.max(self.now + self.random.below(6000));
         self.computers[n].awake = self.computers[n].asleep;
         self.trouble = self.computers[n].asleep;
     }
@@ -506,7 +506,6 @@ impl Group {
         self.heal();
         for computer in &mut self.computers {
             computer.disk.repair();
-            computer.asleep = computer.asleep.min(self.now);
         }
     }
 

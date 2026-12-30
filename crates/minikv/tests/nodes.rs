@@ -422,6 +422,9 @@ fn lists_that_differ() {
     group.start(1);
     group.start_with(2, &odd);
     let begin = Instant::now();
+    while group.ask(2, "get a").is_none() {
+        assert!(begin.elapsed() < seconds(10), "it doesn't start");
+    }
     while begin.elapsed() < seconds(10) {
         assert_eq!(group.ask(2, "get a").unwrap(), "retry");
         number(&group.ask_some(&[0, 1], "put a 1", seconds(10)).unwrap().1);

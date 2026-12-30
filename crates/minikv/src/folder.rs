@@ -1,6 +1,7 @@
 //! A real folder on the disk.
 
-use crate::store::Disk;
+use crate::network::NODE;
+use crate::store::{Disk, DATA, NEW, NOTE};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
@@ -13,8 +14,14 @@ use std::path::{Path, PathBuf};
 pub(crate) struct Folder {
     path: PathBuf,
     writes: bool,
+    /// It belongs to a node, and the files have other names. So no other command takes them for an ordinary store.
+    of_node: bool,
     open: RefCell<HashMap<String, File>>,
 }
+
+/// The sentence for people in the folder of a node.
+const NODE_TEXT: &[u8] = b"This folder belongs to a node of the program minikv, which keeps its part of a group in the file minikv.node. \
+Change nothing in it by hand, and never start a node with a copy of it.\n";
 
 /// Holds up other programs that want this folder, until it is dropped.
 pub(crate) struct Lock(#[allow(dead_code)] File);
@@ -95,7 +102,20 @@ pub(crate) fn lock(path: &Path) -> Result<Lock> {
 
 impl Folder {
     pub(crate) fn new(path: &Path, writes: bool) -> Self {
-        Folder { path: path.to_path_buf(), writes, open: RefCell::default() }
+        Folder { path: path.to_path_buf(), writes, of_node: false, open: RefCell::default() }
+    }
+
+    // rule: N9 v1
+    pub(crate) fn of_node(path: &Path, writes: bool) -> Self {
+        Folder { of_node: true, ..Folder::new(path, writes) }
+    }
+
+    fn at(&self, name: &str) -> PathBuf {
+        self.path.join(match name {
+            DATA if self.of_node => NODE,
+            NEW if self.of_node => "minikv.node.new",
+            other => other,
+        })
     }
 
     fn with<T>(&self, name: &str, step: impl FnOnce(&File) -> Result<T>) -> Result<T> {
@@ -106,14 +126,14 @@ impl Folder {
 
     /// The same error, and which file it is about.
     fn about(&self, name: &str, e: Error) -> Error {
-        Error::new(e.kind(), format!("{}: {e}", self.path.join(name).display()))
+        Error::new(e.kind(), format!("{}: {e}", self.at(name).display()))
     }
 }
 
 impl Disk for Folder {
     fn len(&self, name: &str) -> Result<Option<u64>> {
         self.open.borrow_mut().remove(name);
-        match OpenOptions::new().read(true).write(self.writes).open(self.path.join(name)) {
+        match OpenOptions::new().read(true).write(self.writes).open(self.at(name)) {
             Ok(file) => {
                 let len = file.metadata()?.len();
                 self.open.borrow_mut().insert(name.into(), file);
@@ -135,9 +155,10 @@ impl Disk for Folder {
 
     fn write(&mut self, name: &str, at: u64, bytes: &[u8]) -> Result<()> {
         if !self.open.borrow().contains_key(name) {
-            let file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(self.path.join(name));
+            let file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(self.at(name));
             self.open.borrow_mut().insert(name.into(), file.map_err(|e| self.about(name, e))?);
         }
+        let bytes = if self.of_node && name == NOTE { NODE_TEXT } else { bytes };
         self.with(name, |file| file.write_all_at(bytes, at))
     }
 
@@ -151,7 +172,7 @@ impl Disk for Folder {
     }
 
     fn rename(&mut self, from: &str, to: &str) -> Result<()> {
-        fs::rename(self.path.join(from), self.path.join(to)).map_err(|e| self.about(to, e))?;
+        fs::rename(self.at(from), self.at(to)).map_err(|e| self.about(to, e))?;
         let mut open = self.open.borrow_mut();
         open.remove(to);
         if let Some(file) = open.remove(from) {
@@ -162,7 +183,7 @@ impl Disk for Folder {
 
     fn remove(&mut self, name: &str) -> Result<()> {
         self.open.borrow_mut().remove(name);
-        fs::remove_file(self.path.join(name)).map_err(|e| self.about(name, e))
+        fs::remove_file(self.at(name)).map_err(|e| self.about(name, e))
     }
 
     // rule: S1 v2

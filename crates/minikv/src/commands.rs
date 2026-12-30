@@ -2,6 +2,8 @@
 
 use crate::folder::{is_there, lock, make, make_names_safe, Folder};
 use crate::lines::{parse, seconds, Line, Lines};
+use crate::network::{hold, is_of_node, of_node, run as run_node};
+use crate::nodes::{Known, MAX_NODES};
 use crate::store::{check_key, check_write, Change, Error, Store, Write, DATA};
 use std::ffi::OsStr;
 use std::fmt;
@@ -9,8 +11,9 @@ use std::io::{self, BufWriter, Read, Write as Output};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-const USAGE: &str = "type it like this: minikv <dir> put K V [ttl SECONDS] | del K | get K | scan | compact | load | batch
-K has 1 to 1024 bytes, V has 0 to 1,000,000 bytes, SECONDS is a whole number from 1 to 1000000000, and `load` reads lines like `put K V`, `put K V ttl SECONDS`, `del K` and `compact`. `batch` reads the same but `compact`, and carries out all of them or none";
+const USAGE: &str = "type it like this: minikv <dir> put K V [ttl SECONDS] | del K | get K | scan | compact | load | batch | node ID ADDR,ADDR,...
+K has 1 to 1024 bytes, V has 0 to 1,000,000 bytes, SECONDS is a whole number from 1 to 1000000000, and `load` reads lines like `put K V`, `put K V ttl SECONDS`, `del K` and `compact`. `batch` reads the same but `compact`, and carries out all of them or none. `node` runs one node of a group: \
+each ADDR is host:port, there are at most 7, and ID is the place of this node in the list, counted from 0";
 
 /// A batch with more lines or more bytes is refused, so that a mistake in a script can't fill the memory.
 const MOST_LINES: usize = 100_000;
@@ -61,6 +64,8 @@ enum Command {
     Compact,
     Load,
     Batch,
+    /// The ID and the list, or what is wrong with them.
+    Node(Result<(usize, Vec<String>), &'static str>),
 }
 
 // rule: S7 v2, S13 v1
@@ -87,6 +92,7 @@ fn command(words: &[&[u8]]) -> Option<Command> {
         [b"compact"] => Command::Compact,
         [b"load"] => Command::Load,
         [b"batch"] => Command::Batch,
+        [b"node", id, list] => Command::Node(which_node(id, list)),
         _ => return None,
     })
 }
@@ -96,8 +102,35 @@ fn check_command(command: &Command) -> Result<(), Stop> {
     match command {
         Command::Write(what) => Ok(check_write(what)?),
         Command::Get(key) => Ok(check_key(key)?),
+        Command::Node(Err(what)) => Err(Stop::Typed(format!("{what}\n{USAGE}"))),
         _ => Ok(()),
     }
+}
+
+// rule: N10 v1
+fn which_node(id: &[u8], list: &[u8]) -> Result<(usize, Vec<String>), &'static str> {
+    let list: Vec<&str> = std::str::from_utf8(list).map_err(|_| "the list of addresses isn't text")?.split(',').collect();
+    if list.len() > MAX_NODES {
+        return Err("a group has at most 7 nodes");
+    }
+    if !list.iter().all(|address| is_address(address)) {
+        return Err("an address is host:port, with a port from 1 to 65535");
+    }
+    if (1..list.len()).any(|n| list[..n].contains(&list[n])) {
+        return Err("the same address is in the list twice");
+    }
+    let digits = std::str::from_utf8(id).ok().filter(|id| id.bytes().all(|b| b.is_ascii_digit()));
+    let id = digits.and_then(|id| id.parse().ok()).filter(|id| *id < list.len());
+    let id = id.ok_or("ID is the place of this node in the list, counted from 0, in digits")?;
+    Ok((id, list.into_iter().map(String::from).collect()))
+}
+
+// rule: N10 v1
+fn is_address(text: &str) -> bool {
+    let Some((host, port)) = text.rsplit_once(':') else { return false };
+    let host = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(if host.contains(':') { "" } else { host });
+    let is_port = port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u16>().is_ok_and(|p| p > 0);
+    is_port && !host.is_empty() && !host.contains(|c: char| c.is_whitespace() || c.is_control())
 }
 
 /// Carries out what was typed and returns the exit code.
@@ -110,27 +143,82 @@ pub(crate) fn run(args: &[Vec<u8>], input: impl Read, out: impl Output) -> Resul
         Command::Load => load(&dir, input, &mut out),
         Command::Write(what) => write(&dir, &mut out, |store| store.write_timed(&[what])),
         Command::Compact => write(&dir, &mut out, Store::compact),
-        Command::Batch => {
-            let writes = read_batch(input)?;
-            write(&dir, &mut out, |store| store.write_batch(&writes))
+        Command::Batch => batch(&dir, input, &mut out),
+        Command::Node(node) => {
+            // What is wrong was told already.
+            node.map_or(Ok(2), |(id, list)| run_node(&dir, id, list).map(|()| 0).map_err(Stop::Store))
         }
     }?;
     out.flush().map_err(Stop::Answer)?;
     Ok(code)
 }
 
+/// What `get` and `scan` look at.
+enum Seen {
+    Store(Box<Store<Folder>>),
+    Node(Box<Known<Folder>>),
+}
+
+impl Seen {
+    fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, Error> {
+        match self {
+            Seen::Store(store) => store.get(key),
+            Seen::Node(node) => node.get(key).map_err(of_node),
+        }
+    }
+
+    fn keys(&self) -> Vec<Vec<u8>> {
+        match self {
+            Seen::Store(store) => store.keys(),
+            Seen::Node(node) => node.keys(),
+        }
+    }
+}
+
+/// What a node that was stopped knows. The folder is locked.
+// rule: N9 v1
+fn look_at_node(dir: &Path) -> Result<Seen, Stop> {
+    let held = match hold(dir, false) {
+        // It was killed before it had done anything.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        other => Some(other.map_err(trouble)?),
+    };
+    let known = Known::open(Folder::of_node(dir, false), held).map_err(of_node)?;
+    if known.has_newer().map_err(of_node)? {
+        let what = "this node has newer writes of which it doesn't know whether they count, and they are left out";
+        // If nobody can read it, the answer is right all the same.
+        let _ = writeln!(io::stderr(), "minikv: {what}");
+    }
+    Ok(Seen::Node(Box::new(known)))
+}
+
+/// A folder that belongs to a node is no store for anybody else. The folder is locked.
+// rule: N9 v1
+fn open_to_write(dir: &Path) -> Result<Store<Folder>, Stop> {
+    if is_of_node(dir) {
+        let what = format!("the folder {} belongs to a node, and only the node writes there", dir.display());
+        return Err(trouble(io::Error::other(what)));
+    }
+    Ok(Store::open(Folder::new(dir, true))?)
+}
+
 /// The store as it is now, or nothing if there is no such folder. Nobody has to wait for what comes after this.
 // rule: S1 v2, S8 v1, S9 v1
-fn look(dir: &Path) -> Result<Option<Store<Folder>>, Stop> {
+fn look(dir: &Path) -> Result<Option<Seen>, Stop> {
     if !is_there(dir).map_err(trouble)? {
         return Ok(None);
     }
     // Whatever is shown from here on has to stay, and that takes the names of the folders too.
-    if dir.join(DATA).exists() {
+    let of_node = is_of_node(dir);
+    if of_node || dir.join(DATA).exists() {
         make_names_safe(dir).map_err(trouble)?;
     }
     let _lock = lock(dir).map_err(trouble)?;
-    Ok(Some(Store::open(Folder::new(dir, false))?))
+    // Again, because a node may have begun just now.
+    if of_node || is_of_node(dir) {
+        return look_at_node(dir).map(Some);
+    }
+    Ok(Some(Seen::Store(Box::new(Store::open(Folder::new(dir, false))?))))
 }
 
 // rule: S4 v2
@@ -158,7 +246,7 @@ fn write(dir: &Path, out: &mut impl Output, step: impl FnOnce(&mut Store<Folder>
     make(dir).map_err(trouble)?;
     let number = {
         let _lock = lock(dir).map_err(trouble)?;
-        step(&mut Store::open(Folder::new(dir, true))?)?
+        step(&mut open_to_write(dir)?)?
     };
     answer(out, &[number]).map_err(Stop::Answer)?;
     Ok(0)
@@ -170,7 +258,7 @@ fn load(dir: &Path, input: impl Read, out: &mut impl Output) -> Result<u8, Stop>
     make(dir).map_err(trouble)?;
     let mut store = {
         let _lock = lock(dir).map_err(trouble)?;
-        Store::open(Folder::new(dir, true))?
+        open_to_write(dir)?
     };
     let mut lines = Lines::new(input, usize::MAX);
     let mut done = 0;
@@ -187,6 +275,12 @@ fn load(dir: &Path, input: impl Read, out: &mut impl Output) -> Result<u8, Stop>
         }
     }
     Ok(0)
+}
+
+// rule: S16 v1, S17 v1
+fn batch(dir: &Path, input: impl Read, out: &mut impl Output) -> Result<u8, Stop> {
+    let writes = read_batch(input)?;
+    write(dir, out, |store| store.write_batch(&writes))
 }
 
 /// All lines of a batch, once stdin has ended. Nobody has to wait for that.

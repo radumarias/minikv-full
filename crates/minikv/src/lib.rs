@@ -3,10 +3,12 @@
 
 mod checksum;
 mod commands;
+mod connections;
 mod folder;
 mod index;
 mod layout;
 mod lines;
+mod network;
 mod reading;
 pub mod nodes;
 pub mod store;

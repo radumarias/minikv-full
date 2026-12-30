@@ -4,7 +4,7 @@ use crate::store::{check_write, Change, Error, Write, MAX_KEY, MAX_VALUE};
 use std::io::{ErrorKind, Read, Result};
 
 /// The longest line that can be right, but for the digits of its SECONDS: `put `, a key, a space, a value and ` ttl `.
-const LONGEST: usize = 4 + MAX_KEY + 1 + MAX_VALUE + TTL.len();
+pub(crate) const LONGEST: usize = 4 + MAX_KEY + 1 + MAX_VALUE + TTL.len();
 const TTL: &[u8] = b" ttl ";
 /// As much is read at once.
 const PIECE: usize = 1 << 20;

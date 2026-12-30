@@ -7,7 +7,7 @@
 
 use crate::index::Index;
 use crate::layout::{add_record, Entry, Next, Page, Place, PAGE, START};
-use crate::reading::{read_pages, value_at, Found};
+use crate::reading::{read_pages, value_at, Found, Values};
 use std::collections::BTreeMap;
 use std::time::UNIX_EPOCH;
 use std::{fmt, io};
@@ -203,6 +203,17 @@ impl<D: Disk> Store<D> {
     // rule: S4 v2
     pub fn keys(&self) -> Vec<Vec<u8>> {
         self.found.index.iter().map(|(key, _)| key.clone()).collect()
+    }
+
+    /// Shows all keys from this one on with their values, sorted by their bytes, until `see` says that it is enough.
+    pub(crate) fn show_from(&self, first: &[u8], mut see: impl FnMut(&[u8], &[u8]) -> Result<bool, Error>) -> Result<(), Error> {
+        let mut values = Values::new(&self.disk);
+        for (key, place) in self.found.index.from(first) {
+            if !see(key, values.at(*place)?)? {
+                break;
+            }
+        }
+        Ok(())
     }
 
     /// Carries out the changes and returns the number of the last one, once all of them are safe.

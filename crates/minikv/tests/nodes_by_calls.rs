@@ -92,15 +92,18 @@ proptest! {
     }
 }
 
-/// Lets nodes talk without any trouble for this time.
-fn talk(nodes: &mut [Node<SimDisk>], now: &mut u64, time: u64) -> Vec<(usize, u64, Vec<u8>)> {
+/// Lets nodes talk without any trouble for this time, and keeps what they said.
+fn talk(nodes: &mut [Node<SimDisk>], now: &mut u64, time: u64, said: &mut Vec<Vec<u8>>) -> Vec<(usize, u64, Vec<u8>)> {
     let mut answers = vec![];
     for _ in 0..time / 5 {
         *now += 5;
         for n in 0..nodes.len() {
             for out in nodes[n].work(*now).unwrap() {
                 match out {
-                    Out::Send(to, bytes) => nodes[to].message(n, &bytes),
+                    Out::Send(to, bytes) => {
+                        nodes[to].message(n, &bytes);
+                        said.push(bytes);
+                    }
                     Out::Answer(number, text) => answers.push((n, number, text)),
                 }
             }
@@ -115,17 +118,10 @@ fn bytes_that_no_node_could_have_sent() {
     let disks: Vec<SimDisk> = (0..3).map(|_| SimDisk::default()).collect();
     let mut nodes: Vec<_> = (0..3).map(|n| Node::open(disks[n].clone(), n, 3, n as u64).unwrap()).collect();
     let (mut now, mut random) = (0, Random::new(5));
-    talk(&mut nodes, &mut now, 5000);
     let mut real = vec![];
+    talk(&mut nodes, &mut now, 5000, &mut real);
     for round in 0..300 {
-        nodes[0].line(round, format!("put a {round}").as_bytes());
-        now += 5;
-        for out in nodes[0].work(now).unwrap() {
-            if let Out::Send(to, bytes) = out {
-                real.push(bytes.clone());
-                nodes[to].message(0, &bytes);
-            }
-        }
+        (0..3).for_each(|n| nodes[n].line(round, format!("put a {round}").as_bytes()));
         let mut bytes = real[random.below(real.len() as u64) as usize].clone();
         match random.below(4) {
             0 => bytes.truncate(random.below(bytes.len() as u64) as usize),
@@ -142,10 +138,10 @@ fn bytes_that_no_node_could_have_sent() {
             node.message(99, &bytes);
             node.message(to, &bytes);
         }
-        talk(&mut nodes, &mut now, 10);
+        talk(&mut nodes, &mut now, 10, &mut real);
     }
     (0..3).for_each(|n| nodes[n].line(1000, b"put b 1"));
-    let answers = talk(&mut nodes, &mut now, 1000);
+    let answers = talk(&mut nodes, &mut now, 1000, &mut real);
     assert_eq!(answers.iter().filter(|(_, number, text)| *number == 1000 && text.starts_with(b"ok ")).count(), 1, "{answers:?}");
 }
 
