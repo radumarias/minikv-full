@@ -17,3 +17,8 @@ opt-level = 1
 
 [profile.release]
 overflow-checks = true
+
+[workspace.lints.clippy]
+# The hidden tests stay as they were promised, so these two can't be changed there.
+needless_range_loop = "allow"
+manual_is_multiple_of = "allow"

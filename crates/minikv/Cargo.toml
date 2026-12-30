@@ -29,3 +29,7 @@ path = "../../human/acceptance/0003-batch.rs"
 [[test]]
 name = "hidden_0004_tidy"
 path = "../../human/acceptance/0004-tidy.rs"
+
+[[test]]
+name = "hidden_0005_nodes"
+path = "../../human/acceptance/0005-nodes.rs"
