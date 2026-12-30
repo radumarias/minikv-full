@@ -5,7 +5,7 @@ use program::*;
 use std::io::{BufRead, BufReader, Write};
 use tempfile::tempdir;
 
-// rule: S3 v1, S4 v2, S13 v1
+// rule: S3 v2, S4 v2, S13 v2
 #[test]
 fn the_example_of_the_user() {
     let home = tempdir().unwrap();
@@ -115,7 +115,7 @@ fn compact_after_many_changes() {
     assert!(room <= limit, "{room} bytes, and {limit} are allowed");
 }
 
-// rule: S7 v2, S13 v1
+// rule: S7 v2, S13 v2
 #[test]
 fn typed_wrong_changes_nothing() {
     let home = tempdir().unwrap();

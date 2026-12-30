@@ -43,14 +43,14 @@ pub(crate) fn read<D: Disk>(disk: &D, name: &str, at: u64, len: usize) -> io::Re
 }
 
 /// The value of a record that was read before. It is checked again.
-// rule: S11 v1
+// rule: S11 v2
 pub(crate) fn value_at<D: Disk>(disk: &D, place: Place) -> Result<Vec<u8>, Error> {
     let mut record = read(disk, DATA, place.at, place.len)?;
     let len = checked_value(place, &record)?.len();
     Ok(record.split_off(record.len() - len))
 }
 
-// rule: S11 v1
+// rule: S11 v2
 fn checked_value(place: Place, record: &[u8]) -> Result<&[u8], Error> {
     let head = record.get(..HEAD).and_then(Head::from_bytes);
     match head.filter(|h| h.len() == record.len() && place.len == record.len() && h.fits(place.before, record)) {
@@ -67,7 +67,7 @@ impl<'a, D: Disk> Values<'a, D> {
         Values(Window { disk, at: 0, bytes: vec![] })
     }
 
-    // rule: S11 v1
+    // rule: S11 v2
     pub(crate) fn at(&mut self, place: Place) -> Result<&[u8], Error> {
         checked_value(place, self.0.show(place.at, place.len)?.unwrap_or_default())
     }
@@ -104,7 +104,7 @@ impl Found {
     }
 
     /// Reads and checks the whole file.
-    // rule: S2 v1, S11 v1
+    // rule: S2 v1, S11 v2
     pub(crate) fn read<D: Disk>(disk: &D) -> Result<Found, Error> {
         let Some(len) = disk.len(DATA)? else {
             return match disk.len(NOTE)? {
@@ -162,7 +162,7 @@ impl Found {
     /// What stands behind the end that the newest page names: whole records count, because the write that left them was
     /// cut short after they were written. If a page is damaged, that is only right if such a write was changing it, and
     /// then all of its records were safe already.
-    // rule: S2 v1, S11 v1
+    // rule: S2 v1, S11 v2
     fn read_rest<D: Disk>(&mut self, window: &mut Window<D>) -> Result<(), Error> {
         let count = self.read_records(window, self.len)?;
         self.now.number = self.now.number.saturating_add(count);

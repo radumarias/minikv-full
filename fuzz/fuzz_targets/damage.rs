@@ -17,7 +17,7 @@ struct Input {
     cut: Option<u16>,
 }
 
-// rule: S11 v1
+// rule: S11 v2
 fuzz_target!(|input: Input| {
     let disk = SimDisk::default();
     let mut store = Store::open(disk.clone()).unwrap();

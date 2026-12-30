@@ -21,7 +21,7 @@ enum Step {
     Refresh,
 }
 
-// rule: S3 v1, S4 v2, S7 v2, S14 v1, S16 v1, S20 v1
+// rule: S3 v2, S4 v2, S7 v2, S14 v1, S16 v1, S20 v1
 fuzz_target!(|steps: Vec<Step>| {
     let disk = SimDisk::default();
     let mut store = Store::open(disk.clone()).unwrap();

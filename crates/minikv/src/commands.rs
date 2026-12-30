@@ -77,7 +77,7 @@ enum Command {
     Node(Result<(usize, Vec<String>), &'static str>),
 }
 
-// rule: S7 v2, S13 v1
+// rule: S7 v2, S13 v2
 fn understand(args: &[Vec<u8>]) -> Result<(PathBuf, Command), Stop> {
     let words: Vec<&[u8]> = args.iter().map(Vec::as_slice).collect();
     let what = match &words[..] {
@@ -199,7 +199,7 @@ impl Seen {
 }
 
 /// What a node that was stopped knows. The folder is locked.
-// rule: N9 v2
+// rule: N9 v3
 fn look_at_node(dir: &Path) -> Result<Seen, Stop> {
     // Only as long as it reads. Afterwards everything that it still needs is in a file that is open.
     let _held = match hold(dir, false) {
@@ -217,7 +217,7 @@ fn look_at_node(dir: &Path) -> Result<Seen, Stop> {
 }
 
 /// A folder that belongs to a node is no store for anybody else. The folder is locked.
-// rule: N9 v2
+// rule: N9 v3
 fn open_to_write(dir: &Path) -> Result<Store<Folder>, Stop> {
     if is_of_node(dir) {
         let what = format!("the folder {} belongs to a node, and only the node writes there", dir.display());
@@ -227,7 +227,7 @@ fn open_to_write(dir: &Path) -> Result<Store<Folder>, Stop> {
 }
 
 /// The store as it is now, or nothing if there is no such folder. Nobody has to wait for what comes after this.
-// rule: S1 v2, S8 v1, S9 v1
+// rule: S1 v3, S8 v1, S9 v1
 fn look(dir: &Path) -> Result<Option<Seen>, Stop> {
     if !is_there(dir).map_err(trouble)? {
         return Ok(None);
@@ -265,7 +265,7 @@ fn scan(dir: &Path, out: &mut impl Output) -> Result<u8, Stop> {
     Ok(0)
 }
 
-// rule: S1 v2, S9 v1
+// rule: S1 v3, S9 v1
 fn write(dir: &Path, out: &mut impl Output, step: impl FnOnce(&mut Store<Folder>) -> Result<u64, Error>) -> Result<u8, Stop> {
     make(dir).map_err(trouble)?;
     let number = {

@@ -59,7 +59,7 @@ impl Page {
     }
 
     /// Nothing if a single byte isn't as it was written.
-    // rule: S11 v1
+    // rule: S11 v2
     pub(crate) fn from_bytes(bytes: &[u8], which: usize) -> Option<Page> {
         let page = Page { number: number(&bytes[8..16]), end: number(&bytes[16..24]), sum: number(&bytes[24..32]) };
         (page.to_bytes(which) == bytes).then_some(page)
@@ -142,7 +142,7 @@ impl Head {
     }
 
     /// Whether these are the bytes of the record as they were written, right after what `before` covers.
-    // rule: S11 v1
+    // rule: S11 v2
     pub(crate) fn fits(self, before: u64, record: &[u8]) -> bool {
         checksum(before, &record[8..]) == self.sum
     }
@@ -167,7 +167,7 @@ impl Head {
 
 /// Adds a record to `bytes`. Returns its checksum.
 /// Without an end the bytes are the ones that the version before S14 writes.
-// rule: S14 v1, S15 v3, S16 v1
+// rule: S14 v1, S15 v4, S16 v1
 pub(crate) fn add_record(bytes: &mut Vec<u8>, before: u64, entry: Entry, next: Next) -> u64 {
     let kind = match entry {
         Entry { value: None, .. } => DEL,

@@ -51,7 +51,7 @@ pub(crate) fn checksum(before: u64, bytes: &[u8]) -> u64 {
 mod tests {
     use super::checksum;
 
-    // rule: S11 v1
+    // rule: S11 v2
     #[test]
     fn is_the_known_one_and_goes_on() {
         assert_eq!(checksum(0, b"123456789"), 0x995d_c9bb_df19_39fa);

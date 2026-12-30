@@ -76,13 +76,13 @@ fn at_every_call(fault: Fault, power: bool) {
     }
 }
 
-// rule: S1 v2, S2 v1
+// rule: S1 v3, S2 v1
 #[test]
 fn killed_at_every_point() {
     at_every_call(Fault::Killed, false);
 }
 
-// rule: S1 v2, S2 v1
+// rule: S1 v3, S2 v1
 #[test]
 fn without_power_at_every_point() {
     at_every_call(Fault::Killed, true);
@@ -110,7 +110,7 @@ fn an_error_at_every_point() {
     }
 }
 
-// rule: S1 v2, S9 v1
+// rule: S1 v3, S9 v1
 #[test]
 fn another_program_is_killed_while_a_load_waits() {
     for seed in 0..40 {
@@ -131,7 +131,7 @@ fn another_program_is_killed_while_a_load_waits() {
     }
 }
 
-// rule: S1 v2, S2 v1, S3 v1, S12 v2
+// rule: S1 v3, S2 v1, S3 v2, S12 v2
 #[test]
 fn stories_of_many_blows() {
     let stories = 2000;
@@ -142,7 +142,7 @@ fn stories_of_many_blows() {
     assert!(writes > stories, "only {writes} writes got their ok");
 }
 
-// rule: S1 v2, S2 v1, S16 v1, S18 v1, S19 v1
+// rule: S1 v3, S2 v1, S16 v1, S18 v2, S19 v1
 #[test]
 fn stories_of_large_values() {
     let writes: u64 = (0..60).map(|seed| story_of_large_values(seed).unwrap_or_else(|e| panic!("seed {seed}: the store {e}")).writes).sum();

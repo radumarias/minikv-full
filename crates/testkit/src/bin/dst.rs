@@ -1,9 +1,9 @@
-//! Long simulations: `dst store|nodes|histories <first seed> <how many>`.
+//! Long simulations: `dst store|nodes|histories|repairs <first seed> <how many>`.
 
 use std::fmt::Debug;
 use std::process::exit;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
-use testkit::{group_story, story, story_of_large_values, two_histories, GroupTold, Told, TwoTold};
+use testkit::{group_story, repair_story, story, story_of_large_values, two_histories, GroupTold, Repaired, Told, TwoTold};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -12,8 +12,9 @@ fn main() {
         (Some("store"), [first, count]) => store(*first, *count),
         (Some("nodes"), [first, count]) => all_at_once(*first, *count, group_story, GroupTold::add),
         (Some("histories"), [first, count]) => all_at_once(*first, *count, two_histories, TwoTold::add),
+        (Some("repairs"), [first, count]) => all_at_once(*first, *count, repair_story, Repaired::add),
         _ => {
-            eprintln!("usage: dst store|nodes|histories <first seed> <how many>");
+            eprintln!("usage: dst store|nodes|histories|repairs <first seed> <how many>");
             exit(2);
         }
     }

@@ -94,6 +94,11 @@ pub trait Disk {
     fn sync(&mut self, name: &str) -> io::Result<()>;
     /// Replaces a file that has the new name in one step.
     fn rename(&mut self, from: &str, to: &str) -> io::Result<()>;
+    /// The file has a second name from now on, and takes no more room. If one of the names goes to another file later, this
+    /// one is still there under the other name. `Unsupported` if this disk can't do that.
+    fn link(&mut self, _name: &str, _second: &str) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
     /// The file is gone.
     fn remove(&mut self, name: &str) -> io::Result<()>;
     /// The names of all files are safe from a loss of power.
@@ -172,11 +177,16 @@ pub(crate) fn end_after(now: u64, seconds: u64) -> u64 {
 
 impl<D: Disk> Store<D> {
     /// Reads and checks everything, and makes it safe, because what is shown has to stay. Changes no file.
-    // rule: S1 v2, S8 v1
+    // rule: S1 v3, S8 v1
     pub fn open(disk: D) -> Result<Self, Error> {
         let mut store = Store { disk, found: Found::nothing(), settled: false, failed: false };
         store.look()?;
         Ok(store)
+    }
+
+    /// STUB
+    pub fn repair(_disk: D) -> Result<(Self, Option<String>), Error> {
+        Err(Error::Limit("not yet"))
     }
 
     fn look(&mut self) -> Result<(), Error> {
@@ -201,7 +211,7 @@ impl<D: Disk> Store<D> {
     }
 
     /// The number of the last write.
-    // rule: S3 v1
+    // rule: S3 v2
     pub fn number(&self) -> u64 {
         self.found.now.number
     }
@@ -231,14 +241,14 @@ impl<D: Disk> Store<D> {
     }
 
     /// Carries out the changes and returns the number of the last one, once all of them are safe.
-    // rule: S1 v2, S3 v1
+    // rule: S1 v3, S3 v2
     pub fn write(&mut self, changes: &[Change]) -> Result<u64, Error> {
         changes.iter().try_for_each(check)?;
         self.or_never_again(|store| store.add(&changes.iter().map(plain).collect::<Vec<_>>(), Next::Loose))
     }
 
     /// The same as `write`, for writes that can have a time.
-    // rule: S1 v2, S3 v1
+    // rule: S1 v3, S3 v2
     pub fn write_timed(&mut self, writes: &[Write]) -> Result<u64, Error> {
         self.add_timed(writes, Next::Loose)
     }
@@ -312,7 +322,7 @@ impl<D: Disk> Store<D> {
     }
 
     /// `next` says how each of the entries belongs to the one after it, as long as they are added to the old file.
-    // rule: S1 v2, S2 v1, S16 v1, S18 v1
+    // rule: S1 v3, S2 v1, S16 v1, S18 v2
     fn add(&mut self, entries: &[Entry], next: Next) -> Result<u64, Error> {
         if entries.is_empty() {
             return Ok(self.number());
@@ -354,7 +364,7 @@ impl<D: Disk> Store<D> {
     /// If the file would get too big with these entries, makes a new one with everything that is there after them. It
     /// takes the place of the old one in one step, so all of the entries are there then or none. False if they still have
     /// to be added to the old file: because it doesn't get too big, or because the new one can't be made.
-    // rule: S18 v1, S19 v1
+    // rule: S18 v2, S19 v1
     fn tidy_with(&mut self, entries: &[Entry]) -> Result<bool, Error> {
         let end = self.found.now.end + entries.iter().map(Entry::len).sum::<u64>();
         // Most of the time this is all there is to do.
@@ -379,7 +389,7 @@ impl<D: Disk> Store<D> {
     }
 
     /// Writes the older or the damaged page anew. The other one stays as it is, in case this one is cut short.
-    // rule: S1 v2, S2 v1
+    // rule: S1 v3, S2 v1
     fn turn_page(&mut self, page: Page) -> Result<(), Error> {
         let pages = self.found.pages.expect("only a store with a file writes pages");
         let which = usize::from(matches!(pages, [Some(first), second] if second.is_none_or(|s| s.number < first.number)));
@@ -403,7 +413,7 @@ impl<D: Disk> Store<D> {
     /// Before the first write: makes sure that what this store builds on is on the disk. An earlier program may have been
     /// killed or have failed after it wrote something, and a sync that went well since then proves nothing. So
     /// whatever got no `ok` for sure is written again.
-    // rule: S1 v2, S2 v1, S12 v2
+    // rule: S1 v3, S2 v1, S12 v2
     fn settle(&mut self) -> Result<(), Error> {
         if self.settled {
             return Ok(());
@@ -447,7 +457,7 @@ impl<D: Disk> Store<D> {
     }
 
     /// The small file that says that a store is here. It is safe before the first `ok`.
-    // rule: S11 v1
+    // rule: S11 v2
     fn write_note(&mut self) -> Result<(), Error> {
         if self.number() > 0 && self.disk.len(NOTE)?.is_some() {
             return Ok(());
@@ -458,7 +468,7 @@ impl<D: Disk> Store<D> {
     }
 
     /// A new file could have been left over by a program that was killed. It can be larger than all the rest.
-    // rule: S18 v1
+    // rule: S18 v2
     fn take_away_what_is_left_over(&mut self) {
         if let Ok(Some(_)) = self.disk.len(NEW) {
             // If that isn't possible, it doesn't matter for this write.

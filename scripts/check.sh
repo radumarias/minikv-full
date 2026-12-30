@@ -20,6 +20,7 @@ deep() {
   # A program for long simulations of crashes, if there is one: `dst <what> <first seed> <how many>` in crates/testkit.
   if [[ -f crates/testkit/src/bin/dst.rs ]]; then say "simulated crashes"; cargo run --release -q -p testkit --bin dst -- store 0 20000; fi
   say "simulated groups of nodes"; cargo run --release -q -p testkit --bin dst -- nodes 0 1500
+  say "simulated repairs"; cargo run --release -q -p testkit --bin dst -- repairs 0 40000
   say "simulated groups that begin twice"; cargo run --release -q -p testkit --bin dst -- histories 0 300
   # The tests that touch no real files, by name, one on each line.
   if [[ -s scripts/miri-tests.txt ]]; then

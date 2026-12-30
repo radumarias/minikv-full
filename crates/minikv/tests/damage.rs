@@ -70,7 +70,7 @@ fn right_or_told(disk: &SimDisk, right: &Shown, what: &str) -> bool {
     told
 }
 
-// rule: S11 v1
+// rule: S11 v2
 #[test]
 fn every_byte_that_changes() {
     for (which, disk) in stores().iter().enumerate() {
@@ -89,7 +89,7 @@ fn every_byte_that_changes() {
     }
 }
 
-// rule: S11 v1
+// rule: S11 v2
 #[test]
 fn every_length_that_is_too_short_and_a_lost_file() {
     for (which, disk) in stores().iter().enumerate() {
@@ -108,7 +108,7 @@ fn every_length_that_is_too_short_and_a_lost_file() {
     }
 }
 
-// rule: S11 v1
+// rule: S11 v2
 #[test]
 fn the_small_files_can_not_mislead() {
     let disk = &stores()[0];
@@ -127,7 +127,7 @@ fn the_small_files_can_not_mislead() {
     assert!(disk.bytes("minikv.new").is_none(), "the next compact replaces it");
 }
 
-// rule: S11 v1
+// rule: S11 v2
 #[test]
 fn damage_that_comes_after_the_first_look() {
     let disk = &stores()[0];
@@ -149,7 +149,7 @@ fn damage_that_comes_after_the_first_look() {
 proptest! {
     #![proptest_config(ProptestConfig { cases: 2000, failure_persistence: None, ..ProptestConfig::default() })]
 
-    // rule: S11 v1
+    // rule: S11 v2
     #[test]
     fn several_blows_at_once(which in 0usize..5, blows in prop::collection::vec((any::<prop::sample::Index>(), any::<prop::sample::Index>(), 1usize..5000, 0u8..5), 1..4)) {
         let disk = &stores()[which];

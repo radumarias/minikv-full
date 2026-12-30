@@ -25,7 +25,7 @@ fn shown(disk: &SimDisk) -> (u64, String) {
     (store.number(), pairs.map(|(v, k)| format!("{}={}", text(k), text(v))).collect::<Vec<_>>().join(" "))
 }
 
-// rule: S16 v1, S3 v1
+// rule: S16 v1, S3 v2
 #[test]
 fn a_batch_by_the_calls() {
     let disk = SimDisk::default();
@@ -100,7 +100,7 @@ fn all_or_none_after_every_kind_of_trouble() {
     }
 }
 
-// rule: S15 v3
+// rule: S15 v4
 #[test]
 fn a_store_of_a_first_version_that_was_killed() {
     let dir = tempdir().unwrap();
@@ -114,7 +114,7 @@ fn a_store_of_a_first_version_that_was_killed() {
     assert_eq!(say(dir.path(), "scan"), ("a\t3\nc\t4\nd\t5\ne\t6\n".into(), 0));
 }
 
-// rule: S15 v3, S16 v1
+// rule: S15 v4, S16 v1
 #[test]
 fn a_batch_with_one_line_leaves_the_same_as_a_put() {
     let (one, other) = (SimDisk::default(), SimDisk::default());
@@ -131,7 +131,7 @@ fn a_batch_with_one_line_leaves_the_same_as_a_put() {
     assert!(one.everything() == other.everything());
 }
 
-// rule: S16 v1, S13 v1
+// rule: S16 v1, S13 v2
 #[test]
 fn the_example_with_the_customer() {
     let home = tempdir().unwrap();

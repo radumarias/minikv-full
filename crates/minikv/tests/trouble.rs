@@ -20,7 +20,7 @@ fn shell(dir: &Path, line: &str) -> (Vec<u8>, i32) {
     answer(Command::new("sh").args(["-c", line, EXE]).arg(dir).stdin(Stdio::null()).output().unwrap())
 }
 
-// rule: S1 v2, S2 v1
+// rule: S1 v3, S2 v1
 #[test]
 fn a_load_that_is_killed() {
     let dir = tempdir().unwrap();
@@ -70,7 +70,7 @@ fn a_compact_that_is_killed() {
     }
 }
 
-// rule: S9 v1, S3 v1
+// rule: S9 v1, S3 v2
 #[test]
 fn ten_programs_at_once() {
     let home = tempdir().unwrap();
@@ -135,7 +135,7 @@ fn as_nobody(exe: &Path, dir: &Path, text: &str) -> (String, i32) {
     (String::from_utf8(out).unwrap(), code)
 }
 
-// rule: S1 v2
+// rule: S1 v3
 #[test]
 fn no_ok_if_the_name_of_the_folder_can_not_be_made_safe() {
     let home = tempdir().unwrap();
@@ -227,7 +227,7 @@ fn a_disk_without_room() {
     assert_eq!(say(dir.path(), "put b 2"), ("ok 3\n".into(), 0));
 }
 
-// rule: S12 v2, S13 v1
+// rule: S12 v2, S13 v2
 #[test]
 fn answers_that_nobody_can_get() {
     let dir = tempdir().unwrap();
@@ -242,7 +242,7 @@ fn answers_that_nobody_can_get() {
     assert_eq!(say(dir.path(), "scan").0, "a\t1\nb\t1\nc\t1\nd\t1\ne\t1\n");
 }
 
-// rule: S11 v1
+// rule: S11 v2
 #[test]
 fn a_damaged_file_stops_every_command() {
     let dir = tempdir().unwrap();

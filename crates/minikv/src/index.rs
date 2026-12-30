@@ -28,7 +28,7 @@ impl Index {
     }
 
     /// How many bytes the records of all values would have after these entries, one for each key.
-    // rule: S18 v1
+    // rule: S18 v2
     pub(crate) fn bytes_with(&self, latest: &BTreeMap<&[u8], Entry>) -> u64 {
         let old: u64 = latest.keys().filter_map(|key| self.places.get(*key)).map(|place| place.len as u64).sum();
         let new: u64 = latest.values().filter(|entry| entry.value.is_some()).map(Entry::len).sum();
