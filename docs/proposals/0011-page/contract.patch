@@ -1,0 +1,123 @@
+diff --git a/docs/RULES.md b/docs/RULES.md
+index b3f6f628..d6d00d04 100644
+--- a/docs/RULES.md
++++ b/docs/RULES.md
+@@ -43,5 +43,6 @@ as their own comments say. A hidden test shows up only as "yes", so that the age
+ | [S24](../human/contracts/store.md#s24) Never half a copy | 1 | [backup](../crates/minikv/src/commands.rs)<br>[make_copy](../crates/minikv/src/copying.rs)<br>[backup](../crates/minikv/src/store.rs)<br>[check](../crates/minikv/src/target.rs)<br>[begin](../crates/minikv/src/target.rs)<br>[take_over](../crates/minikv/src/target.rs)<br>[give_up](../crates/minikv/src/target.rs)<br>[finish](../crates/minikv/src/target.rs)<br>[open_folder](../crates/minikv/src/target.rs) | [a_folder_that_can_not_be_taken](../crates/minikv/tests/backup.rs)<br>[stores_of_which_there_is_no_copy](../crates/minikv/tests/backup.rs)<br>[what_is_left_over](../crates/minikv/tests/backup.rs)<br>[two_at_once_for_the_same_copy](../crates/minikv/tests/backup.rs)<br>[trouble_at_every_call](../crates/minikv/tests/backup.rs)<br>[damage_that_the_copying_finds](../crates/minikv/tests/backup.rs)<br>[no_room_for_the_copy](../crates/minikv/tests/backup.rs)<br>[killed_at_any_moment](../crates/minikv/tests/backup.rs)<br>[what_others_do_meanwhile](../crates/minikv/tests/backup.rs)<br>[nobody_can_open_it_before_it_has_its_name](../crates/minikv/tests/backup.rs) |  |  |
+ | [S25](../human/contracts/store.md#s25) Nobody else can read the copy | 1 | [begin](../crates/minikv/src/target.rs)<br>[take_over](../crates/minikv/src/target.rs)<br>[finish](../crates/minikv/src/target.rs)<br>[open_folder](../crates/minikv/src/target.rs)<br>[rights_like](../crates/minikv/src/target.rs) | [who_can_read_the_copy](../crates/minikv/tests/backup.rs)<br>[nobody_can_open_it_before_it_has_its_name](../crates/minikv/tests/backup.rs) |  |  |
+ | [S26](../human/contracts/store.md#s26) Count says how many | 1 | [count](../crates/minikv/src/commands.rs) | [the_example_of_the_user](../crates/minikv/tests/count.rs)<br>[only_what_is_there_now](../crates/minikv/tests/count.rs)<br>[where_no_store_is](../crates/minikv/tests/count.rs)<br>[a_damaged_store](../crates/minikv/tests/count.rs)<br>[keys_that_are_no_text](../crates/minikv/tests/count.rs)<br>[typed_wrong](../crates/minikv/tests/count.rs)<br>[an_answer_that_nobody_can_get](../crates/minikv/tests/count.rs)<br>[a_hundred_thousand_keys_while_others_write](../crates/minikv/tests/count.rs)<br>[in_the_folder_of_a_node](../crates/minikv/tests/count.rs)<br>[loads_gets_and_scans](../crates/minikv/tests/like_reference.rs)<br>[writes_of_which_nobody_is_sure](../crates/minikv/tests/nodes.rs) |  |  |
++| [S27](../human/contracts/store.md#s27) A long list in parts | 1 |  |  |  |  |
+ | [S11](../human/contracts/store.md#s11) Damage is told | 2 | [is_the_known_one_and_goes_on](../crates/minikv/src/checksum.rs)<br>[from_bytes](../crates/minikv/src/layout.rs)<br>[fits](../crates/minikv/src/layout.rs)<br>[value_at](../crates/minikv/src/reading.rs)<br>[checked_value](../crates/minikv/src/reading.rs)<br>[at](../crates/minikv/src/reading.rs)<br>[read](../crates/minikv/src/reading.rs)<br>[read_rest](../crates/minikv/src/reading.rs)<br>[write_note](../crates/minikv/src/store.rs) | [stores_of_which_there_is_no_copy](../crates/minikv/tests/backup.rs)<br>[damage_that_the_copying_finds](../crates/minikv/tests/backup.rs)<br>[a_damaged_store](../crates/minikv/tests/count.rs)<br>[every_byte_that_changes](../crates/minikv/tests/damage.rs)<br>[every_length_that_is_too_short_and_a_lost_file](../crates/minikv/tests/damage.rs)<br>[the_small_files_can_not_mislead](../crates/minikv/tests/damage.rs)<br>[damage_that_comes_after_the_first_look](../crates/minikv/tests/damage.rs)<br>[several_blows_at_once](../crates/minikv/tests/damage.rs)<br>[the_example_of_the_user](../crates/minikv/tests/repair.rs)<br>[a_short_life](../crates/minikv/tests/small.rs)<br>[a_damaged_store_says_neither](../crates/minikv/tests/swap.rs)<br>[damage_that_the_tidying_finds](../crates/minikv/tests/tidy.rs)<br>[a_load_that_finds_damage_while_it_tidies](../crates/minikv/tests/tidy.rs)<br>[a_damaged_file_stops_every_command](../crates/minikv/tests/trouble.rs)<br>[fuzz_target](../fuzz/fuzz_targets/damage.rs) |  | yes |
+ | [S12](../human/contracts/store.md#s12) A disk that fails is told | 2 | [or_never_again](../crates/minikv/src/store.rs)<br>[settle](../crates/minikv/src/store.rs)<br>[make_small](../crates/minikv/src/store.rs)<br>[replace](../crates/minikv/src/store.rs) | [trouble_at_every_call](../crates/minikv/tests/backup.rs)<br>[no_room_for_the_copy](../crates/minikv/tests/backup.rs)<br>[all_or_none_after_every_kind_of_trouble](../crates/minikv/tests/batch.rs)<br>[a_batch_that_does_not_fit](../crates/minikv/tests/batch.rs)<br>[after_an_error_only_looking_goes_on](../crates/minikv/tests/calls.rs)<br>[an_answer_that_nobody_can_get](../crates/minikv/tests/count.rs)<br>[an_error_at_every_point](../crates/minikv/tests/simulated.rs)<br>[stories_of_many_blows](../crates/minikv/tests/simulated.rs)<br>[limits_and_errors_of_the_call](../crates/minikv/tests/swap.rs)<br>[trouble_at_every_call](../crates/minikv/tests/swap.rs)<br>[every_kind_of_trouble_while_it_tidies](../crates/minikv/tests/tidy.rs)<br>[no_room_for_another_file](../crates/minikv/tests/tidy.rs)<br>[a_new_file_that_can_not_be_made](../crates/minikv/tests/tidy.rs)<br>[a_disk_without_room](../crates/minikv/tests/trouble.rs)<br>[answers_that_nobody_can_get](../crates/minikv/tests/trouble.rs) | [story](../crates/testkit/src/story.rs) | yes |
+diff --git a/human/contracts/CONTRACTS.md b/human/contracts/CONTRACTS.md
+index e839796a..d7fb33fa 100644
+--- a/human/contracts/CONTRACTS.md
++++ b/human/contracts/CONTRACTS.md
+@@ -2,7 +2,7 @@
+ 
+ # Contracts
+ 
+-Page version 11. A contract says what a part takes in, what it gives back and what it must never break. Each part has a page of its own.
++Page version 12. A contract says what a part takes in, what it gives back and what it must never break. Each part has a page of its own.
+ Every rule has an ID and a version, like `S4 v1`. Code, tests and decisions refer to rules by ID.
+ Signatures are part of the contract. How the inside works is up to the author.
+ 
+@@ -19,5 +19,5 @@ Signatures are part of the contract. How the inside works is up to the author.
+ 
+ | Part | What it is for | Rules |
+ |---|---|---|
+-| [Store](store.md) | Keys and values on the disk, and the commands of `minikv` | S1 to S26 |
++| [Store](store.md) | Keys and values on the disk, and the commands of `minikv` | S1 to S27 |
+ | [Nodes](nodes.md) | The same store on several computers, for clients on the network | N1 to N14 |
+diff --git a/human/contracts/store.md b/human/contracts/store.md
+index 443f0102..332e7d72 100644
+--- a/human/contracts/store.md
++++ b/human/contracts/store.md
+@@ -2,11 +2,11 @@
+ 
+ # Store
+ 
+-Page version 9. Part of the [contracts](CONTRACTS.md). Builds on nothing.
++Page version 10. Part of the [contracts](CONTRACTS.md). Builds on nothing.
+ 
+ ## 1. Goal
+ 
+-Keeps keys and values on the disk for somebody's own scripts. What was answered with `ok` is there, whatever happens to the program or the power. A damaged file is told, and never answered from. A value can be stored for some time only, and then it is gone by itself. Several changes can be made at once, all of them or none. A value can be replaced only if it is still the one that somebody expects. What was replaced or deleted doesn't fill the disk. A damaged store can be made to work again, with every write up to the first one that can't be read any more. A copy of a store can be made at any time. How many keys there are, or how many begin alike, can be asked without printing them.
++Keeps keys and values on the disk for somebody's own scripts. What was answered with `ok` is there, whatever happens to the program or the power. A damaged file is told, and never answered from. A value can be stored for some time only, and then it is gone by itself. Several changes can be made at once, all of them or none. A value can be replaced only if it is still the one that somebody expects. What was replaced or deleted doesn't fill the disk. A damaged store can be made to work again, with every write up to the first one that can't be read any more. A copy of a store can be made at any time. How many keys there are, or how many begin alike, can be asked without printing them. A long list of what is in the store can be read in parts.
+ 
+ ## 2. Models and calls
+ 
+@@ -137,6 +137,9 @@ classDiagram
+ | `minikv <dir> del K` | `ok N`, also if the key was missing. Exit code 0 | `minikv shop del milk` prints `ok 2` |
+ | `minikv <dir> get K` | the value and a line break, exit code 0. Nothing and exit code 1 if there is no such key | `minikv shop get milk` prints `2` |
+ | `minikv <dir> scan` | for each key a line with the key, a tab and the value, sorted by the bytes of the keys. Exit code 0 | `bread`, tab, `3`, then `milk`, tab, `2` |
++| `minikv <dir> scan limit N` | the same, but only for the first N keys. Exit code 0 | with `a`, `b`, `c` and `d` in the store `minikv shop scan limit 2` prints the lines of `a` and `b` |
++| `minikv <dir> scan after KEY` | the same, but only for the keys that come after KEY. KEY needn't be there. Exit code 0, also if there are none | `minikv shop scan after a` prints the lines of `b`, `c` and `d` |
++| `minikv <dir> scan after KEY limit N` | the same, but only for the first N keys that come after KEY. Exit code 0, also if there are none | `minikv shop scan after b limit 2` prints the lines of `c` and `d`, and `minikv shop scan after d limit 2` prints nothing |
+ | `minikv <dir> count` | how many keys there are, and a line break. Exit code 0, also if there are none | with `milk`, `milkshake` and `eggs` in the store `minikv shop count` prints `3` |
+ | `minikv <dir> count PREFIX` | how many keys begin with PREFIX, byte by byte, and a line break. Exit code 0, also if there are none | `minikv shop count milk` prints `2` then, and `minikv shop count tea` prints `0` |
+ | `minikv <dir> compact` | `ok N` with the number of the last write. Exit code 0 | `minikv shop compact` after five writes prints `ok 5` |
+@@ -196,6 +199,11 @@ classDiagram
+ * <a id="s26"></a>**S26 v1 Count says how many.** `minikv <dir> count` prints how many keys there are: as many as `scan` would show at the same moment. `minikv <dir> count PREFIX` prints how many of these begin with PREFIX, byte by byte, so capital and small letters are different, and no character stands for others. The key PREFIX itself is one of them. The answer is the number in digits, without zeros in front, and a line break, and the exit code is 0, also if the number is 0. An empty PREFIX counts all keys, and one that is longer than any key can be counts none. Two or more arguments behind `count` are typed wrong ([S7](#s7)).
+   Everything that these rules say of `scan` holds for `count`, too: it goes by one moment, it doesn't count keys whose time is over ([S14](#s14)), it changes nothing, and a folder that isn't there or has no store in it has 0 keys ([S8](#s8)). It holds up nobody that waits for its turn for longer than a `scan` does ([S9](#s9)), and takes no longer ([S10](#s10)). If the store is damaged, it ends with exit code 3 and without a number exactly when `scan` ends with 3 because of the damage ([S11](#s11)), also if the damaged place belongs to a key that it wouldn't count. Where `scan` still answers, because the rest of the file makes up for the damage, `count` does, too.
+   *Depends on:* [S4 v2](#s4), [S7 v2](#s7), [S8 v1](#s8), [S9 v1](#s9), [S10 v1](#s10), [S11 v2](#s11), [S14 v1](#s14)
++* <a id="s27"></a>**S27 v1 A long list in parts.** `minikv <dir> scan after KEY limit N` prints the lines of `scan` at the same moment, but only those of the first N keys that come after KEY, in the order of `scan`, which goes by the bytes of the keys. If there are fewer, it prints all of them, and if there are none, nothing. The exit code is 0 in each case. KEY itself is never among them, and it needn't be there: it may have been deleted, its time may be over ([S14](#s14)), or it may never have been a key. `scan limit N` prints the first N of all, and `scan after KEY` all that come after KEY. `scan` alone stays as it is, and where other rules say which keys `scan` prints, they mean `scan` alone.
++  So whoever begins with `scan limit N`, and then asks again and again with the last key that came, until nothing comes any more, gets every line of `scan` once, and in its order. Each part goes by its own moment. If others write in between, every key that is there all the time is shown exactly once, with a value that it had at the moment of its part. A key that is put or deleted meanwhile is shown once or not at all.
++  N is digits and nothing else, and as a number 1 or more. Zeros in front change nothing, and it can be as big as somebody likes. KEY has the limits of a key ([S7](#s7)), so an empty one is typed wrong. So is 0, any other word where `after` or `limit` belongs, one of them with nothing behind it, `limit` in front of `after`, and anything behind N. What stands right behind `after` is always KEY, also if it is the word `limit`.
++  Everything else that these rules say of `scan` holds for a part, too: it changes nothing and prints nothing where no store is ([S8](#s8)), it holds up nobody ([S9](#s9)), it takes no longer ([S10](#s10)), and it ends with exit code 3 and prints nothing exactly when `scan` does because of damage ([S11](#s11)), also if the damaged place belongs to a key that isn't in this part.
++  *Depends on:* [S4 v2](#s4), [S7 v2](#s7), [S8 v1](#s8), [S9 v1](#s9), [S10 v1](#s10), [S11 v2](#s11), [S14 v1](#s14)
+ 
+ ## 4. Constraints
+ 
+@@ -222,6 +230,7 @@ classDiagram
+ * Tidying needs room for the new file beside the old one, and takes about as long as a `compact`. Before it comes again, about as many bytes have to be written, replaced or deleted as the new file has, and 2,000,000 more. [S10](#s10) holds for a command that tidies too. With a much bigger store such a write takes a second or two, and with a very big one it may be more. Other programs wait for it as for every write.
+ * Everything in the folder with `.unfinished` is written and safe before it gets the name FOLDER in one step. Until then only the user who makes the copy can open it. It needs as much room as the store has after a `compact`, on the disk with FOLDER.
+ * A `count` reads and checks the whole file, like every command, and prints only the number. Nothing in the files is new for it.
++* Each part of a `scan` reads and checks the whole file, like every command, and nothing is kept from one part to the next. So many small parts take longer together than one `scan`: 1,000 parts of a store take as long as reading its file 1,000 times.
+ * A `backup` doesn't make the folders above FOLDER. If they are missing, the disk is perhaps not there, and the copy would end up on another one.
+ * The rights go by those of `<dir>`, of all folders above it, and of the file with the data. For a group they count only if it is the same one for the copy. Lists of rights for single users (ACL) are not looked at and not copied.
+ * A `backup` copies only the store. Other files in `<dir>` are not in the copy, also not what `repair` has put aside. It checks every byte that it copies, as `get` does.
+@@ -231,7 +240,7 @@ classDiagram
+ * If an answer can't be written to stdout, because the reader has gone or a disk is full, the program stops with exit code 3. `load` carries out no further lines then. A `batch` whose `ok` can't be written has been carried out. If a `batch` has a wrong line and there is trouble with the store as well, the exit code may be 2 or 3. If stdout was closed before the start (`>&-`), nobody wants to see the answers: everything goes on as usual, with the usual exit codes.
+ * What a **Disk** promises, and all the store may rely on: after a loss of power, everything is there that was written before the last `sync` of that file that went well. Bytes that were written or cut off after it may be old, new or anything else, each on its own, and the file may have any length between. After a `sync` that failed, a later one doesn't make up for it: bytes from before the failure have to be written again. A new, renamed or removed name may be back to what it was at the last `sync_folder` that went well, but never names half of a file. A `sync_folder` that goes well makes all names safe, also after one that failed.
+ * After `Io` from `write`, `write_timed`, `write_batch`, `swap`, `compact` or `refresh`, this `Store` refuses everything else but `get`, `keys` and `number`. A new `open` goes on.
+-* There is no flag to switch this off. The files get small by themselves from now on, because the user asked for just that, and every version since the first can go on with a tidied file as [S15](#s15) says. For `batch`, `swap`, `repair`, `backup` and `count` the command is the switch: who doesn't use it gets the same answers as before. The store was the first version, and nothing existed that it could break. For keys that end, the word `ttl` is the switch: who doesn't use it gets the same answers as before, but for lines of a `load` whose value ends with ` ttl ` and digits.
++* There is no flag to switch this off. The files get small by themselves from now on, because the user asked for just that, and every version since the first can go on with a tidied file as [S15](#s15) says. For `batch`, `swap`, `repair`, `backup` and `count` the command is the switch: who doesn't use it gets the same answers as before. For the parts of a list the words `after` and `limit` behind `scan` are the switch, which were typed wrong before. The store was the first version, and nothing existed that it could break. For keys that end, the word `ttl` is the switch: who doesn't use it gets the same answers as before, but for lines of a `load` whose value ends with ` ttl ` and digits.
+ * The layout of `minikv.data` has a version in it. A later program can read these files, or says that it can't.
+ * A `put` with `ttl` is a new kind of record, and all else in the layout stays. The first version doesn't know that kind: it says that the file is damaged, with exit code 3, and changes nothing. Only a first such `put` that was cut short before its `ok` can go unnoticed there, and is dropped then by the next write of that version. After all such keys have ended or were replaced or deleted, a `compact` by this version makes a file that the first one reads again.
+ * The records of a `batch` say that they belong together, all but the last one. The versions without `batch` don't know such records: they say that the file is damaged, with exit code 3, and change nothing. A `batch` that was cut short before its `ok` can go unnoticed there, but is never there by halves. After a `compact` by this version nothing of that is left in the file. A `batch` with one line leaves the same as a single `put` or `del`.
+@@ -251,6 +260,8 @@ classDiagram
+ * A `repair`, `backup` or `count` in a line of a `load` or a `batch`. Such a line is wrong, as before.
+ * Putting a copy back in the place of a store. A copy is a store: whoever wants it back moves or copies the folder.
+ * Bringing an older copy up to date, or a copy of a part of the store. Each `backup` makes a whole new one.
++* Parts of a list that all go by one moment. Whoever needs that takes one `scan`, or makes a `backup` and reads that in parts.
++* Reading a list backwards, from a KEY on with KEY itself, or only the keys that begin alike.
+ * Counting by anything else than the beginning of the key: by its end, by a pattern or by the value.
+ * Noticing that somebody put an older copy of the files back, or removed all of them.
+ * A value that never got its `ok`, but was shown by `get` after its command was killed: it can still vanish if the disk then refuses a `sync` and after that the power goes. What got its `ok` can't.
+diff --git a/human/contracts/store.toml b/human/contracts/store.toml
+index cb36199a..8200f05f 100644
+--- a/human/contracts/store.toml
++++ b/human/contracts/store.toml
+@@ -287,6 +287,21 @@ say = "minikv <dir> scan"
+ answer = "for each key a line with the key, a tab and the value, sorted by the bytes of the keys. Exit code 0"
+ example = "`bread`, tab, `3`, then `milk`, tab, `2`"
+ 
++[[command]]
++say = "minikv <dir> scan limit N"
++answer = "the same, but only for the first N keys. Exit code 0"
++example = "with `a`, `b`, `c` and `d` in the store `minikv shop scan limit 2` prints the lines of `a` and `b`"
++
++[[command]]
++say = "minikv <dir> scan after KEY"
++answer = "the same, but only for the keys that come after KEY. KEY needn't be there. Exit code 0, also if there are none"
++example = "`minikv shop scan after a` prints the lines of `b`, `c` and `d`"
++
++[[command]]
++say = "minikv <dir> scan after KEY limit N"
++answer = "the same, but only for the first N keys that come after KEY. Exit code 0, also if there are none"
++example = "`minikv shop scan after b limit 2` prints the lines of `c` and `d`, and `minikv shop scan after d limit 2` prints nothing"
++
+ [[command]]
+ say = "minikv <dir> count"
+ answer = "how many keys there are, and a line break. Exit code 0, also if there are none"
