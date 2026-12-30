@@ -1,0 +1,15 @@
+{
+ "commit": "2b568959b10b5bec90fd63879de25e856abd0e41",
+ "risk": "low",
+ "why_risk": "A new command that only looks. It opens the store by the same way as `scan`, and nothing that writes has changed. The rest of the change are version numbers in comments, and `get` and `scan` stand together with it in one list of commands now.",
+ "criticality": "medium",
+ "why_criticality": "A wrong number could mislead a script, but no data can be lost by it.",
+ "findings": [
+  "Nothing has to change.",
+  "Looked at and found right, because no test can see it: before the number is printed, the names and the file are made safe, by the same step as for `scan` (S1). For damage, `count` doesn't read the values once more as `scan` does, but every byte of the file was checked by then, also in the folder of a node, whose writes are in a file of the same kind. So both end with 3 in the same cases.",
+  "The hidden tests are the promised ones, and all 15 pass. I ran `quick` and `compare` on commit 2b568959: both green, and no older command costs more. With 100,000 keys and the finished program `count` takes 0.06 seconds, 5 are allowed. Stores that three earlier versions made are counted right.",
+  "Accepted texts that changed under the role `human`: S26 v1 (new), N9 v5, the pages of the store (version 9) and of the nodes (version 6), CONTRACTS.md (version 11), the page of this change with the answers and the yes, and its source. The page of the store also has the corrected sentence about what `repair` says, as the person asked. Under the role of the hidden tester I changed only the number of N9 in the comments of `0005`, `0006` and `0007`."
+ ],
+ "person_needed": false,
+ "why_person": "Nothing is open, and the data of the user isn't written."
+}
