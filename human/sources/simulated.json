@@ -46,5 +46,13 @@
   "where": "the answer to the third proposal for issue 5",
   "at": "2026-12-30T04:30Z",
   "about": "The same store on several computers, a new page with N1 to N12: the guesses, the clashes, the criteria and the yes."
+ },
+ {
+  "id": "nodes-restart",
+  "who": "simulated",
+  "tool": "written answers",
+  "where": "the answer to the first question while issue 5 was built",
+  "at": "2026-12-30T05:04Z",
+  "about": "Version 2 of N5: the 10 seconds after a start hold up to 1,000,000,000 bytes and 5,000,000 writes."
  }
 ]

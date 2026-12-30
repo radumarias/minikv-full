@@ -27,6 +27,10 @@
   "v1": {
    "hash": "6cfde6bfc2dc1095",
    "source": "nodes-yes"
+  },
+  "v2": {
+   "hash": "e945ab05c0423b27",
+   "source": "nodes-restart"
   }
  },
  "N6": {
