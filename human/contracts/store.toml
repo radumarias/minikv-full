@@ -79,6 +79,15 @@ rust = "fn(D) -> Result<Store<D>, Error>"
 
 [[call]]
 on = "Store"
+name = "repair"
+takes = ["a disk"]
+returns = "two things. First the store: as `open` gives it, if it isn't damaged, and then no file changes. If it is damaged, as it was right after the last write before the first one that can't be read any more. It is safe on the disk then, and the damaged file is safe under another name. Second, only if it was damaged, a line for people that says what is lost"
+errors = "Damaged if no such moment is sure, and then nothing changed. Io, also if there is no store in the folder"
+example = "ten writes, and then the value of the seventh is damaged: a store with the number 6, and a line that says that the writes 7 to 10 are lost"
+rust = "fn(D) -> Result<(Store<D>, Option<String>), Error>"
+
+[[call]]
+on = "Store"
 name = "number"
 returns = "the number of the last write, 0 in a new store"
 example = "after the first `put`: 1"
@@ -208,6 +217,15 @@ rust = "fn(&mut T, &str, &str) -> std::io::Result<()>"
 
 [[call]]
 on = "Disk"
+name = "link"
+takes = ["a file name", "a second name"]
+returns = "nothing. The file has both names now, and takes no more room than before. If something else gets one of the names later, or the name is removed, the file is still there under the other one"
+errors = "what the system says, also if there is a file with the second name already. `Unsupported` if this disk can't do that, and a **Disk** that says nothing about it can't"
+example = "`minikv.data` is also called `minikv.damaged-1`"
+rust = "fn(&mut T, &str, &str) -> std::io::Result<()>"
+
+[[call]]
+on = "Disk"
 name = "remove"
 takes = ["a file name"]
 returns = "nothing. The file is gone"
@@ -264,6 +282,11 @@ example = "`bread`, tab, `3`, then `milk`, tab, `2`"
 say = "minikv <dir> compact"
 answer = "`ok N` with the number of the last write. Exit code 0"
 example = "`minikv shop compact` after five writes prints `ok 5`"
+
+[[command]]
+say = "minikv <dir> repair"
+answer = "`ok N` once a damaged store works again. N is the last write that it kept. Exit code 0. Nothing, and exit code 3, if it can't bring back any moment for sure. It says on stderr what is lost. In a store without damage `ok N` with the number of the last write, and nothing on stderr"
+example = "ten `put`, and then the seventh is damaged on the disk: `minikv shop repair` prints `ok 6`"
 
 [[command]]
 say = "minikv <dir> load"
