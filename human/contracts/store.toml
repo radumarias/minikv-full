@@ -155,6 +155,15 @@ rust = "fn(&mut Store<D>) -> Result<u64, Error>"
 
 [[call]]
 on = "Store"
+name = "backup"
+takes = ["a disk with nothing on it"]
+returns = "the number of the last write, once the other disk has a store of its own with everything that this one shows now, and it is safe there. Changes nothing here. If the power goes before that, there is nothing on the other disk, a store that `open` calls damaged, or the whole copy"
+errors = "Damaged, Io, also if there is a store on the other disk already. What it has written there can be left over then, and `open` calls that damaged, or finds nothing or the whole copy"
+example = "after ten writes: 10, and `open` finds the same keys and the number 10 on the other disk"
+rust = "fn(&Store<D>, D) -> Result<u64, Error>"
+
+[[call]]
+on = "Store"
 name = "refresh"
 returns = "nothing. The store has caught up with the clock, and with what another program wrote into the folder in the meantime"
 errors = "Damaged, Io"
@@ -287,6 +296,11 @@ example = "`minikv shop compact` after five writes prints `ok 5`"
 say = "minikv <dir> repair"
 answer = "`ok N` once a damaged store works again. N is the last write that it kept. Exit code 0. Nothing, and exit code 3, if it can't bring back any moment for sure. It says on stderr what is lost. In a store without damage `ok N` with the number of the last write, and nothing on stderr"
 example = "ten `put`, and then the seventh is damaged on the disk: `minikv shop repair` prints `ok 6`"
+
+[[command]]
+say = "minikv <dir> backup FOLDER"
+answer = "`ok N` once FOLDER is a whole and safe copy of the store. N is the last write in it. Exit code 0. Nothing, and exit code 3, if FOLDER is there already or anything goes wrong"
+example = "after ten writes `minikv shop backup /mnt/usb/monday` prints `ok 10`, and `minikv /mnt/usb/monday get milk` prints what `shop` has"
 
 [[command]]
 say = "minikv <dir> load"
