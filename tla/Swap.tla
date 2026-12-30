@@ -125,7 +125,7 @@ Next ==
 Spec == Init /\ [][Next]_vars
 
 (* Nobody makes the key free again, so only one swap from "free" can ever be among what somebody was told. *)
-\* rule: N13 v1
+\* rule: N13 v2
 OnlyOneWins == Cardinality(Swaps(shown)) <= 1
 
 Same == Permutations(Nodes)

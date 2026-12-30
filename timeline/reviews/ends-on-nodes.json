@@ -1,0 +1,17 @@
+{
+ "commit": "df80153df2abff67362294b54b85dcce0dea8ebb",
+ "risk": "medium",
+ "why_risk": "There are two new kinds of writes in the log and in the files of a node, so the way back is a `scan` once a key with a time was stored, and what the one that leads answers goes by a clock now. Who uses no times goes the old ways, and an ordinary store does nothing new.",
+ "criticality": "high",
+ "why_criticality": "All data of the user goes through the nodes. A key that ends too early is lost data, and one that comes back can give two people the same lock.",
+ "findings": [
+  "Nothing open. The findings of the first two reviews are done. First review: a right line with the longest key and value, or with very many zeros in front of its SECONDS, got an `error` (N4). Second review: zeros that belong to a value that is too long were taken for a time, and something else was stored than what the client had sent (N4), and `docs/RULES.md` was out of date. A line from the network and a line of a `load` go through the same function for the time now (`begin_of_seconds` in `lines.rs`), which looks only behind the key. I sent ten long lines to a node and to a `load`, and both take the same ones and refuse the same ones. The new test with random long lines compares the two as well.",
+  "Looked at and found right: the end stands in the write as a moment of the clock, taken when the line has its turn. `place_now` looks behind the whole log, and `Entry::Ended` is in front of the answer, which waits for it and for more than half of the others. So no answer goes by a clock alone, and a clock that is set back or another one that leads can't bring a value back. The end goes to the last write of the key at its place in the log, which can't change before it. A `put` without a time, an `ok` swap and a new time replace the old one. An end gets no number, and a stopped node doesn't call it a newer write. The folder of a stopped node goes by the clock once, when it is opened. `has_times` is set by every way in which a write gets into the log, and never taken back.",
+  "The version before this one, built from main: with a folder that this version wrote it goes on as long as no key had a time. After the first such line `scan` and `node` end with exit code 3 and `minikv.node is damaged`, and the file stays as it was. That is what the contract says.",
+  "The model `tla/Ends.tla` finds its mistake (`by the clock alone`) when I plant it. The new checks in the testkit are right: a value may end from the first moment on at which some clock says so, and nobody who asks after the last one may see it. The changes in the author's older tests are the ones that the person decided, and other wrong lines came in their place.",
+  "All 19 hidden tests of request 7 and all 36 of request 6 pass, and they are the promised ones. I ran `quick`, `deep` and `compare` on this commit, and all are green. No command needs more instructions than before. The hidden tests of request 6 haven't joined `human/acceptance/` yet.",
+  "Accepted texts that changed under the role `human`: N14 v1 (new), N1 v2, N3 v2, N4 v3, N9 v2 and N13 v2, the page of the nodes and CONTRACTS.md, the page of this change with the answers and the yes, and its source. In `human/acceptance/0005-nodes.rs` I took three lines out of the wrong ones and changed comments in the role of the hidden tester, as the person decided."
+ ],
+ "person_needed": true,
+ "why_person": "It touches the user's data, and criticality is high."
+}

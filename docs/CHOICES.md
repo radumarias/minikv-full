@@ -36,6 +36,7 @@ What a contract left open and an agent decided on its own, with the reason. A pe
 | `nodes.rs`, `save` | A node with a history that has worked with nobody since its start doesn't save whom it has met | It may still find that the others have another history, and then its files have to be as they were |
 | `network.rs`, `REPEAT` | The same message comes again after 60 seconds | The contract says 10 at least, and a message each 10 seconds would fill a log |
 | `network.rs`, `run` | It listens for a moment, stops, reads the files, and listens again | So nothing is made if the address is taken, and no client waits for a node that is still reading |
+| `connections.rs`, `Time` | In a long line all zeros but one in front of the SECONDS are left out while they come | The contract allows any number of them, and a node must not keep what a client sends without an end. A `load` keeps them, because it is alone |
 | `connections.rs`, a client that ends | What it had sent before is still carried out | The contract allows it: the write is carried out soon |
 | `folder.rs`, `of_node` | The files of a node have other names, and `minikv.data` isn't there | So the versions before this one take the folder for a damaged store and end with exit code 3 |
 | `network.rs`, `hold` | `minikv.txt` says by a lock that a node runs on the folder | It is never replaced, and the lock goes away by itself with the program |
@@ -47,3 +48,8 @@ What a contract left open and an agent decided on its own, with the reason. A pe
 | `commands.rs`, `swap` | It makes no folder, and takes nothing away that a `compact` left over, if the answer is `no` | The contract says that nothing changes then |
 | `crates/testkit/src/order.rs`, `Search::reasons` | A write that nobody saw is tried only where it can be the reason for a `no` | With every one of them at every place there are too many orders to try |
 | `nodes/table.rs`, `Place` | The table knows how long each value is, and a `swap` reads the value only if OLD is as long | Otherwise a client could send very many short lines that each read a long value, and hold up all others. It takes 8 more bytes for each key |
+| `nodes/journal.rs`, `Entry::Ended` | An end is an entry of its own, and only for the key that somebody asks for | A `del` would have done the same, but it counts as a write, and a stopped node would say that there are newer writes. An entry that ends all keys up to a moment would save entries, but then each look at a key would need that moment too |
+| `nodes/clients.rs`, `place_now` | Nobody ends a key before somebody asks for it | Otherwise the one that leads would have to go through all keys again and again, or keep them sorted by their ends. Until then a key that has ended takes its room in memory, as the contract says |
+| `nodes/journal.rs`, `has_times` | A `get` looks at what isn't carried out yet only if there ever was a `put` with a time in the log | Who uses no times pays nothing for them |
+| `nodes/table.rs`, `Place` | The end of each value is in memory, 8 bytes for each key | A `get` would have to read the disk to find out whether a key has ended |
+| The version in `HELLO` and in the state of a node | They stay, though there are two new kinds of writes | The person never mixes versions. An older version calls the folder damaged once such a write is in it, and changes nothing |

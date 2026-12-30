@@ -36,7 +36,7 @@ fn all_are_there(group: &Group, count: usize) {
     assert_eq!(send_all(group, &gets), right);
 }
 
-// rule: N1 v1, N2 v1, N5 v2
+// rule: N1 v2, N2 v1, N5 v2
 #[test]
 fn the_example_of_the_user() {
     let mut group = Group::started(3);
@@ -52,11 +52,11 @@ fn the_example_of_the_user() {
     assert_eq!(group.ask_all("get milk").1, "value 3");
 }
 
-// rule: N4 v2
+// rule: N4 v3
 #[test]
 fn many_lines_at_once() {
     let group = Group::started(3);
-    let lines = "put a 1\nget a\nput a two words\nget a\ndel a\nget a\nputt a 1\n\nput a 1 ttl 60\ncompact\nget a";
+    let lines = "put a 1\nget a\nput a two words\nget a\ndel a\nget a\nputt a 1\n\nput a 1 ttl 0\ncompact\nget a";
     let answers = send_all(&group, &lines.split('\n').map(String::from).collect::<Vec<_>>());
     let numbers: Vec<u64> = [0, 2, 4].iter().map(|n| number(&answers[*n])).collect();
     assert!(numbers[0] < numbers[1] && numbers[1] < numbers[2]);
@@ -67,7 +67,7 @@ fn many_lines_at_once() {
     all_are_there(&group, 5000);
 }
 
-// rule: N13 v1, N4 v2
+// rule: N13 v2, N4 v3
 #[test]
 fn swaps_in_lines() {
     let group = Group::started(3);
@@ -82,7 +82,7 @@ fn swaps_in_lines() {
     assert!(answers[8..10].iter().all(|a| a.starts_with("error ")), "{answers:?}");
 }
 
-// rule: N13 v1, N4 v2
+// rule: N13 v2, N4 v3
 #[test]
 fn the_edges_of_a_swap() {
     let group = Group::started(1);
@@ -115,8 +115,121 @@ fn the_edges_of_a_swap() {
     assert_eq!(bytes(b"get b\n"), b"value \x00\t \r");
 }
 
+// rule: N14 v1, N4 v3
+#[test]
+fn times_in_lines() {
+    let group = Group::started(3);
+    let lines = [
+        "put a 1 ttl 60", "get a", "put a 2 ttl 5s", "get a", "put a ttl 5", "get a", "put b 1 ttl 0", "put b 1 ttl 1000000001", "put b 1 ttl 0060",
+        "put b  ttl 60", "get b",
+    ];
+    let answers = send_all(&group, &lines.map(String::from));
+    assert_eq!([1, 3, 5, 10].map(|n| answers[n].as_str()), ["value 1", "value 2 ttl 5s", "value ttl 5", "value "]);
+    assert!(answers[6..8].iter().all(|a| a.starts_with("error ")), "{answers:?}");
+    let numbers = [0, 2, 4, 8, 9].map(|n| number(&answers[n]));
+    assert!(numbers.windows(2).all(|two| two[0] < two[1]));
+}
+
+// rule: N14 v1, N13 v2
+#[test]
+fn keys_that_end() {
+    let group = Group::started(3);
+    let begin = Instant::now();
+    let lines = [
+        "put lock anna ttl 3", "get lock", "swap lock anna bert", "put key anna ttl 2", "put a 1 ttl 1", "put a 2", "put b old", "put b new ttl 1",
+        "put c 1 ttl 1", "put c 1 ttl 60",
+    ];
+    let answers = send_all(&group, &lines.map(String::from));
+    assert_eq!(answers[1], "value anna");
+    assert!(answers.iter().enumerate().all(|(n, a)| n == 1 || a.starts_with("ok ")), "{answers:?}");
+    if begin.elapsed() < Duration::from_millis(1500) {
+        assert_eq!(group.ask_all("get key").1, "value anna");
+    }
+    sleep(seconds(4));
+    for (line, right) in [("get key", "none"), ("swap key anna bert", "no"), ("get lock", "value bert"), ("get a", "value 2"), ("get b", "none"), ("get c", "value 1")] {
+        assert_eq!(group.ask_all(line).1, right, "{line}");
+    }
+}
+
+/// The time goes on, whoever answers and whoever is there.
+// rule: N14 v1, N1 v2
+#[test]
+fn the_time_goes_on_without_the_one_that_began_it() {
+    let mut group = Group::started(3);
+    let mut other = Group::started(3);
+    let begin = Instant::now();
+    let (leader, answer) = group.ask_all("put a 1 ttl 13");
+    number(&answer);
+    group.kill(leader);
+    number(&other.ask_all("put b 1 ttl 3").1);
+    number(&other.ask_all("put c 1 ttl 3000").1);
+    (0..3).for_each(|n| other.kill(n));
+    assert_eq!(group.ask_all("get a").1, "value 1");
+    sleep(seconds(5));
+    (0..3).for_each(|n| other.start(n));
+    assert_eq!(other.ask_all("get b").1, "none");
+    assert_eq!(other.ask_all("get c").1, "value 1");
+    sleep(seconds(14).saturating_sub(begin.elapsed()));
+    assert_eq!(group.ask_all("get a").1, "none");
+    group.start(leader);
+    let last = (0..3).find(|n| *n != leader).unwrap();
+    sleep(seconds(1));
+    group.kill(last);
+    assert_eq!(group.ask_all("get a").1, "none");
+}
+
+// rule: N14 v1, N9 v2
+#[test]
+fn a_stopped_node_and_keys_that_end() {
+    let mut group = Group::started(1);
+    group.leader();
+    let answers = send_all(&group, &["put a 1 ttl 2", "put b 2", "put c old", "put c 3 ttl 2", "put d 4 ttl 1000", "put e 5 ttl 1"].map(String::from));
+    assert!(answers.iter().all(|a| a.starts_with("ok ")));
+    sleep(seconds(1));
+    let dir = group.dir(0);
+    group.kill(0);
+    let before = files(&dir);
+    // `say` sees to it that nothing stands on stderr.
+    assert_eq!(say(&dir, "get b"), ("2\n".into(), 0));
+    sleep(Duration::from_millis(1200));
+    for key in ["a", "c", "e"] {
+        assert_eq!(say(&dir, &format!("get {key}")), (String::new(), 1));
+    }
+    assert_eq!(say(&dir, "scan"), ("b\t2\nd\t4\n".into(), 0));
+    assert!(files(&dir) == before);
+    group.start(0);
+    for (line, right) in [("get a", "none"), ("get c", "none"), ("get d", "value 4")] {
+        assert_eq!(group.ask_all(line).1, right);
+    }
+    group.kill(0);
+    assert_eq!(say(&dir, "scan"), ("b\t2\nd\t4\n".into(), 0));
+}
+
+/// The files of a node that the version before wrote. They are here as digits, 32 bytes on each line.
+// rule: N14 v1, N6 v1
+#[test]
+fn a_node_of_the_version_before() {
+    let digits: Vec<u8> = include_str!("old/minikv.node.hex").bytes().filter(u8::is_ascii_hexdigit).collect();
+    let byte = |two: &[u8]| u8::from_str_radix(std::str::from_utf8(two).unwrap(), 16).unwrap();
+    let mut group = Group::new(1);
+    // It was started with this list, and so it has to be the same.
+    group.list = vec!["127.0.0.1:9917".into()];
+    let dir = group.dir(0);
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("minikv.node"), digits.chunks(2).map(byte).collect::<Vec<u8>>()).unwrap();
+    std::fs::write(dir.join("minikv.txt"), include_bytes!("old/minikv.node.txt")).unwrap();
+    assert_eq!(say(&dir, "scan"), ("a\t3 ttl 5s\nb\ttwo words\nc\t\n".into(), 0));
+    group.start(0);
+    assert_eq!(group.ask_all("get a").1, "value 3 ttl 5s");
+    assert!(number(&group.ask_all("put d 1 ttl 1").1) > 7);
+    sleep(Duration::from_millis(1100));
+    for (line, right) in [("get b", "value two words"), ("get c", "value "), ("get d", "none"), ("get gone", "none")] {
+        assert_eq!(group.ask_all(line).1, right, "{line}");
+    }
+}
+
 /// Ten clients want the same seat, and the node that answers dies at some moment while they ask.
-// rule: N13 v1, N1 v1, N2 v1
+// rule: N13 v2, N1 v2, N2 v1
 #[test]
 fn only_one_wins_while_a_node_dies() {
     let mut group = Group::started(3);
@@ -147,7 +260,7 @@ fn only_one_wins_while_a_node_dies() {
     assert!(heard > 0);
 }
 
-// rule: N4 v2
+// rule: N4 v3
 #[test]
 fn the_edges_of_lines() {
     let group = Group::started(1);
@@ -166,7 +279,7 @@ fn the_edges_of_lines() {
     assert_eq!(client.ask(&format!("get {key}")).unwrap(), "value 1");
     let wrong = [
         "put", "put a", "put  1", "get", "get ", "get a b", "del a b", "del ", "get a ", "PUT a 1", " get a", "scan", "ok 1", "retry",
-        "put a 1 ttl 0", "put a 1 ttl 5", "minikv-node", "minikv-node 1 0 x", "\r",
+        "put a 1 ttl 0", "put a 1 ttl 1000000001", "minikv-node", "minikv-node 1 0 x", "\r",
     ];
     let too_long = [format!("put a {}", "v".repeat(1_000_001)), format!("put {key}k 1"), format!("get {key}k"), "x".repeat(5_000_000)];
     for line in wrong.iter().map(|l| l.to_string()).chain(too_long) {
@@ -182,7 +295,50 @@ fn the_edges_of_lines() {
     assert_eq!(group.ask(0, "get a").unwrap(), "value 1");
 }
 
-// rule: N3 v1, N5 v2
+/// What a node takes is as long as what `load` takes, also with a time, and with any number of zeros in front of it.
+// rule: N4 v3, N14 v1, S7 v2, N8 v1
+#[test]
+fn the_longest_lines_with_a_time() {
+    let group = Group::started(1);
+    let leader = group.leader();
+    let mut client = Client::new(&group.list[leader]).unwrap();
+    client.out.set_read_timeout(Some(seconds(60))).unwrap();
+    let key = "k".repeat(1024);
+    let line = |value: usize, end: &str| format!("put {key} {}{end}", "v".repeat(value));
+    let zeros = "0".repeat(1_100_000);
+    let many = format!(" ttl {zeros}60");
+    for right in [line(1_000_000, " ttl 60"), line(999_999, " ttl 1000000000"), line(999_991, &many), line(1_000_000, &many)] {
+        number(&client.ask(&right).unwrap());
+        let value = right.split(' ').nth(2).unwrap();
+        assert!(client.ask(&format!("get {key}")).unwrap() == format!("value {value}"), "{} bytes", value.len());
+    }
+    number(&client.ask(&format!("put a 1{many}")).unwrap());
+    assert_eq!(client.ask("get a").unwrap(), "value 1");
+    let over = [" ttl 60s", " ttl 1000000001", " ttl 0", " ttl ", " ttl 6 0", " ttl 60 ttl 60"].map(|end| line(1_000_000, end));
+    let odd = ["", "1000000001", "60s", " 60", "6 0"].map(|end| format!("put a 2 ttl {zeros}{end}"));
+    for wrong in over.into_iter().chain(odd).chain([line(1_000_001, " ttl 60"), format!("del a ttl {zeros}5"), format!("get a ttl {zeros}5")])
+        .chain([format!("put a ttl {zeros}5"), format!("put ttl {zeros}5"), format!("put a 2 ttl{zeros}5"), format!("put {zeros} ttl {zeros}5")])
+    {
+        let answer = client.ask(&wrong).unwrap();
+        assert!(answer.starts_with("error "), "a line that ends with {:?} gave {answer}", &wrong[wrong.len() - 12..]);
+    }
+    assert_eq!(client.ask("get a").unwrap(), "value 1", "a wrong line was carried out");
+    assert_eq!(client.ask("get ttl").unwrap(), "none", "a wrong line was carried out");
+    // Here `ttl` is the beginning of a value, however many zeros follow.
+    number(&client.ask(&format!("put b ttl {}5", &zeros[..999_995])).unwrap());
+    assert_eq!(client.ask("get b").unwrap().len(), 1_000_006);
+    // Zeros without an end aren't kept.
+    let before = group.memory(leader);
+    client.send(b"put a 3 ttl ");
+    (0..300).for_each(|_| assert!(client.send(zeros.as_bytes())));
+    sleep(seconds(1));
+    let memory = group.memory(leader);
+    assert!(memory < before + 30_000, "{memory} kB, and {before} before");
+    number(&client.ask("9").unwrap());
+    assert_eq!(client.ask("get a").unwrap(), "value 3");
+}
+
+// rule: N3 v2, N5 v2
 #[test]
 fn with_too_few_nodes_there_is_only_retry() {
     let mut group = Group::new(3);
@@ -364,7 +520,7 @@ fn clients_that_behave_badly() {
 }
 
 /// Each of these lines is short, and the value that it misses is long.
-// rule: N8 v1, N13 v1
+// rule: N8 v1, N13 v2
 #[test]
 fn many_a_swap_of_a_long_value() {
     let group = Group::started(1);
@@ -441,7 +597,7 @@ fn who_reads_nothing_takes_little_room() {
     assert!(memory < 130_000, "{memory} kB for {} clients", many.len());
 }
 
-// rule: N9 v1, N13 v1
+// rule: N9 v2, N13 v2
 #[test]
 fn the_folder_belongs_to_the_node() {
     let mut group = Group::started(3);
@@ -474,7 +630,7 @@ fn the_folder_belongs_to_the_node() {
     assert_eq!(files(&dir).iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["minikv.node", "minikv.txt"]);
 }
 
-// rule: N9 v1, N3 v1
+// rule: N9 v2, N3 v2
 #[test]
 fn writes_of_which_nobody_is_sure() {
     let mut group = Group::started(3);
@@ -494,7 +650,7 @@ fn writes_of_which_nobody_is_sure() {
 }
 
 /// Somebody looks at the folder in peace, and the node starts all the same.
-// rule: N9 v1, N10 v1
+// rule: N9 v2, N10 v1
 #[test]
 fn a_long_look_holds_up_no_node() {
     let mut group = Group::started(1);
@@ -513,7 +669,7 @@ fn a_long_look_holds_up_no_node() {
     assert!(out.stdout == right.as_bytes());
 }
 
-// rule: N9 v1
+// rule: N9 v2
 #[test]
 fn an_ordinary_store_is_no_node() {
     let group = Group::new(1);

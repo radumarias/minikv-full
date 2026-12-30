@@ -1,0 +1,1 @@
+This folder belongs to a node of the program minikv, which keeps its part of a group in the file minikv.node. Change nothing in it by hand, and never start a node with a copy of it.

@@ -7,17 +7,23 @@ use std::collections::HashMap;
 /// A write without its value, which stays on the disk.
 pub(crate) enum Step {
     Begin,
-    /// The key, and how long the value is.
-    Put(Vec<u8>, u32),
+    /// The key, how long the value is, and when it ends.
+    Put(Vec<u8>, u32, u64),
     Del(Vec<u8>),
+    Ended(Vec<u8>),
 }
+
+/// The end of a value that stays.
+const NEVER: u64 = u64::MAX;
 
 impl From<Entry<'_>> for Step {
     fn from(entry: Entry) -> Step {
         match entry {
             Entry::Begin(_) => Step::Begin,
-            Entry::Put(key, value) => Step::Put(key.to_vec(), value.len() as u32),
+            Entry::Put(key, value) => Step::Put(key.to_vec(), value.len() as u32, NEVER),
+            Entry::PutUntil(key, value, end) => Step::Put(key.to_vec(), value.len() as u32, end),
             Entry::Del(key) => Step::Del(key.to_vec()),
+            Entry::Ended(key) => Step::Ended(key.to_vec()),
         }
     }
 }
@@ -27,11 +33,20 @@ fn read(bytes: &[u8]) -> Result<Step, Error> {
     Ok(entry.into())
 }
 
-/// The place of a `put` in the log, and how long its value is.
+/// The place of a `put` in the log, how long its value is, and when it ends.
 #[derive(Clone, Copy)]
 pub(crate) struct Place {
     pub at: u64,
     pub len: u32,
+    end: u64,
+}
+
+impl Place {
+    /// Whether the time of the value is over if the clock says this.
+    // rule: N14 v1
+    pub(crate) fn has_ended(&self, now: u64) -> bool {
+        self.end != NEVER && self.end <= now
+    }
 }
 
 #[derive(Default)]
@@ -65,16 +80,20 @@ impl Table {
         self.done += 1;
         match step {
             Step::Begin => return,
-            Step::Put(key, len) => {
+            Step::Put(key, len, end) => {
                 self.is_no_more_ahead(&key);
-                self.places.insert(key, Place { at: self.done, len });
+                self.places.insert(key, Place { at: self.done, len, end });
             }
-            Step::Del(key) => {
-                self.is_no_more_ahead(&key);
-                self.places.remove(&key);
-            }
+            Step::Del(key) => self.remove(&key),
+            // Nobody asked for this, so it gets no number.
+            Step::Ended(key) => return self.remove(&key),
         }
         self.number += 1;
+    }
+
+    fn remove(&mut self, key: &[u8]) {
+        self.is_no_more_ahead(key);
+        self.places.remove(key);
     }
 
     fn is_no_more_ahead(&mut self, key: &[u8]) {
@@ -89,13 +108,13 @@ impl Table {
     }
 
     /// Looks at the next write that isn't carried out yet.
-    // rule: N13 v1
+    // rule: N13 v2
     pub(crate) fn look_ahead(&mut self, bytes: &[u8]) -> Result<(), Error> {
         let place = self.next_ahead();
         match read(bytes)? {
             Step::Begin => {}
-            Step::Put(key, len) => drop(self.ahead.insert(key, (place, Some(Place { at: place, len })))),
-            Step::Del(key) => drop(self.ahead.insert(key, (place, None))),
+            Step::Put(key, len, end) => drop(self.ahead.insert(key, (place, Some(Place { at: place, len, end })))),
+            Step::Del(key) | Step::Ended(key) => drop(self.ahead.insert(key, (place, None))),
         }
         self.looked = place;
         Ok(())
@@ -108,7 +127,7 @@ impl Table {
     }
 
     /// Where the value of this key stands after all writes that were looked at.
-    // rule: N13 v1
+    // rule: N13 v2
     pub(crate) fn place_ahead(&self, key: &[u8]) -> Option<Place> {
         self.ahead.get(key).map_or_else(|| self.places.get(key).copied(), |(_, put)| *put)
     }
@@ -118,8 +137,14 @@ impl Table {
         self.places.get(key).map(|place| place.at)
     }
 
+    /// Forgets all keys whose time is over if the clock says this.
+    // rule: N9 v2, N14 v1
+    pub(crate) fn forget_ended(&mut self, now: u64) {
+        self.places.retain(|_, place| !place.has_ended(now));
+    }
+
     /// All keys, sorted by their bytes.
-    // rule: N9 v1
+    // rule: N9 v2
     pub(crate) fn keys(&self) -> Vec<&Vec<u8>> {
         let mut keys: Vec<_> = self.places.keys().collect();
         keys.sort();
@@ -130,7 +155,7 @@ impl Table {
 /// The value that the `put` at this place stored.
 pub(crate) fn value_at<D: Disk>(journal: &Journal<D>, place: u64) -> Result<Vec<u8>, Error> {
     match Entry::from_bytes(&journal.get(place)?) {
-        Some((_, Entry::Put(_, value))) => Ok(value.to_vec()),
+        Some((_, Entry::Put(_, value) | Entry::PutUntil(_, value, _))) => Ok(value.to_vec()),
         _ => Err(damaged("a write isn't what it was")),
     }
 }

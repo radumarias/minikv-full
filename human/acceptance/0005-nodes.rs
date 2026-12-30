@@ -407,7 +407,7 @@ fn long(key: &str) -> String {
 
 // ---------------------------------------------------------------- N1 to N7, with the real program
 
-// rule: N1 v1
+// rule: N1 v2
 #[test]
 fn n1_the_example_of_the_user() {
     let mut group = Group::running(3);
@@ -422,7 +422,7 @@ fn n1_the_example_of_the_user() {
     assert_eq!(group.ask("get milk"), "value 3");
 }
 
-// rule: N1 v1
+// rule: N1 v2
 #[test]
 fn n1_all_killed_again_and_again() {
     let mut group = Group::running(3);
@@ -470,7 +470,7 @@ fn n2_a_node_that_was_asleep_tells_nothing_old() {
     }
 }
 
-// rule: N3 v1
+// rule: N3 v2
 #[test]
 fn n3_retry_comes_within_5_seconds() {
     let mut group = Group::running(3);
@@ -496,11 +496,11 @@ fn n3_retry_comes_within_5_seconds() {
     assert_eq!((group.ask("get a"), group.ask("get b")), (seen, b));
 }
 
-// rule: N4 v2
+// rule: N4 v3
 #[test]
 fn n4_one_answer_for_each_line() {
     let group = Group::running(3);
-    let lines = ["put a 1", "get a", "put a two words", "get a", "del a", "get a", "putt a 1", "", "put a 1 ttl 60", "compact", "get a"].map(String::from);
+    let lines = ["put a 1", "get a", "put a two words", "get a", "del a", "get a", "putt a 1", "", "compact", "get a"].map(String::from);
     let start = Instant::now();
     let answers = loop {
         assert!(start.elapsed() < LONG);
@@ -512,9 +512,9 @@ fn n4_one_answer_for_each_line() {
     };
     let (first, second, third) = (ok(&answers[0]), ok(&answers[2]), ok(&answers[4]));
     assert!(first < second && second < third, "{answers:?}");
-    assert_eq!((&answers[1][..], &answers[3][..], &answers[5][..], &answers[10][..]), ("value 1", "value two words", "none", "none"));
-    answers[6..10].iter().for_each(|a| assert!(a.starts_with("error"), "{answers:?}"));
-    assert_eq!(answers.len(), 11);
+    assert_eq!((&answers[1][..], &answers[3][..], &answers[5][..], &answers[9][..]), ("value 1", "value two words", "none", "none"));
+    answers[6..9].iter().for_each(|a| assert!(a.starts_with("error"), "{answers:?}"));
+    assert_eq!(answers.len(), 10);
 }
 
 /// Asks the node that answers, until it isn't `retry`.
@@ -531,7 +531,7 @@ fn surely(group: &Group, client: &mut Client, line: &[u8]) -> Vec<u8> {
     }
 }
 
-// rule: N4 v2
+// rule: N4 v3
 #[test]
 fn n4_all_bytes_and_all_limits() {
     let group = Group::running(1);
@@ -560,7 +560,7 @@ fn n4_all_bytes_and_all_limits() {
     let wrong: Vec<Vec<u8>> = vec![
         b"put a".to_vec(), b"put  1".to_vec(), b"put".to_vec(), b"put ".to_vec(), b"del a b".to_vec(), b"del ".to_vec(), b"del".to_vec(), b"get a b".to_vec(),
         b"get ".to_vec(), b"get".to_vec(), b"GET a".to_vec(), b" get a".to_vec(), b"scan".to_vec(), b"load".to_vec(), b"batch".to_vec(), b"compact a".to_vec(),
-        b"put a 1 ttl 0".to_vec(), b"put a 1 ttl 1".to_vec(), b"put a  ttl 5".to_vec(), b"put a 1 ttl 99999999999999999999".to_vec(), b"value 1".to_vec(), b"\r".to_vec(), vec![0xff; 3],
+        b"put a 1 ttl 0".to_vec(), b"put a 1 ttl 99999999999999999999".to_vec(), b"value 1".to_vec(), b"\r".to_vec(), vec![0xff; 3],
         [b"get ", &too_long[..]].concat(), [b"del ", &too_long[..]].concat(), [b"put ", &too_long[..], b" 1"].concat(), [b"put a ", &v[..], b"v"].concat(),
         vec![b'x'; 5_000_000], [b"put a ", &vec![b' '; 3_000_000][..]].concat(),
     ];
@@ -572,7 +572,7 @@ fn n4_all_bytes_and_all_limits() {
     assert_eq!(ask(b"get ttl"), b"none");
 }
 
-// rule: N4 v2
+// rule: N4 v3
 #[test]
 fn n4_the_last_line_and_pieces_of_lines() {
     let group = Group::running(1);
@@ -968,7 +968,7 @@ fn n8_five_hundred_connections() {
     assert!(!left.contains(&3), "the one that was quiet for the longest time is still there");
 }
 
-// rule: N9 v1
+// rule: N9 v2
 #[test]
 fn n9_nobody_else_writes_there() {
     let mut group = Group::running(3);
@@ -1025,7 +1025,7 @@ fn n9_nobody_else_writes_there() {
     assert_eq!(group.ask("get a"), "none");
 }
 
-// rule: N9 v1
+// rule: N9 v2
 #[test]
 fn n9_an_ordinary_store_stays_one() {
     let room = Room::new();
@@ -1043,7 +1043,7 @@ fn n9_an_ordinary_store_stays_one() {
     assert!(picture(&shop) == before);
 }
 
-// rule: N9 v1
+// rule: N9 v2
 #[test]
 fn n9_writes_that_may_not_count() {
     let mut group = Group::running(3);
@@ -2309,13 +2309,13 @@ fn n2_slow_messages_and_many_restarts() {
     all_in_order(1_500, 150, false, |seed| Story { rest: 800, slow: true, ..if seed % 4 == 0 { FIVE } else { THREE } });
 }
 
-// rule: N3 v1
+// rule: N3 v2
 #[test]
 fn n3_retry_is_settled_by_the_next_answer() {
     all_in_order(2_000, 250, true, |seed| if seed % 4 == 0 { FIVE } else { Story { keys: 1 + seed as usize % 3, ..THREE } });
 }
 
-// rule: N3 v1
+// rule: N3 v2
 #[test]
 fn n3_no_line_takes_longer() {
     all_seeds(3_000..3_000 + seeds(100), |seed| {
@@ -2372,7 +2372,7 @@ fn n5_some_do_not_reach_each_other() {
     });
 }
 
-// rule: N1 v1
+// rule: N1 v2
 #[test]
 fn n1_no_power_right_after_the_ok() {
     all_seeds(6_000..6_000 + seeds(150), |seed| {

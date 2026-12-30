@@ -1,10 +1,10 @@
 //! The lines of clients, and those who wait for their answers.
 
 use super::journal::{Entry, Journal};
-use super::table::{value_at, Table};
+use super::table::{value_at, Place, Table};
 use super::{Node, Out, Role};
 use crate::lines::{parse, Line};
-use crate::store::{check_key, check_value, Change, Disk, Error, Write};
+use crate::store::{check_key, check_value, end_after, Change, Disk, Error, Write};
 use std::collections::VecDeque;
 
 /// Nobody waits longer for an answer.
@@ -46,7 +46,7 @@ pub(super) struct Waiting {
 /// What a client can say to a node.
 enum Said<'a> {
     Get(&'a [u8]),
-    Write(Change),
+    Write(Write),
     /// The key, the old value and the new one.
     Swap(&'a [u8], &'a [u8], &'a [u8]),
 }
@@ -56,7 +56,7 @@ fn retry(number: u64) -> Out {
 }
 
 /// What a line says, or why it is wrong. A `get` is written like a `del`.
-// rule: N4 v2, N13 v1
+// rule: N4 v3, N13 v2
 fn understand(line: &[u8]) -> Result<Said<'_>, &'static str> {
     if let Some(key) = line.strip_prefix(b"get ") {
         return parse(&[b"del ", key].concat()).map(|_| Said::Get(key));
@@ -68,13 +68,13 @@ fn understand(line: &[u8]) -> Result<Said<'_>, &'static str> {
         return Err("it isn't `put K V`, `swap K OLD NEW`, `del K` or `get K`");
     }
     match parse(line)? {
-        Line::Write(Write::Plain(change)) => Ok(Said::Write(change)),
-        _ => Err("a node can't store a value for some time only"),
+        Line::Write(write) => Ok(Said::Write(write)),
+        Line::Compact => Err("a node can't do that"),
     }
 }
 
 /// What stands behind `swap `.
-// rule: N13 v1
+// rule: N13 v2
 fn understand_swap(words: &[u8]) -> Result<Said<'_>, &'static str> {
     let mut words = words.splitn(3, |b| *b == b' ');
     let (Some(key), Some(old), Some(new)) = (words.next(), words.next(), words.next()) else {
@@ -86,8 +86,18 @@ fn understand_swap(words: &[u8]) -> Result<Said<'_>, &'static str> {
     }
 }
 
+/// What goes into the log. The time of a value begins now.
+// rule: N14 v1
+fn entry_of(write: &Write, now: u64) -> Entry<'_> {
+    match write {
+        Write::Plain(Change::Put(key, value)) => Entry::Put(key, value),
+        Write::Plain(Change::Del(key)) => Entry::Del(key),
+        Write::PutFor(key, value, seconds) => Entry::PutUntil(key, value, end_after(now, *seconds)),
+    }
+}
+
 impl<D: Disk> Node<D> {
-    // rule: N3 v1, N4 v2
+    // rule: N3 v2, N4 v3
     pub(super) fn take_line(&mut self, number: u64, line: &[u8]) -> Result<(), Error> {
         let said = match understand(line) {
             Ok(said) => said,
@@ -101,9 +111,8 @@ impl<D: Disk> Node<D> {
             return Ok(());
         }
         match said {
-            Said::Get(key) => self.answer_later(number, Some(key.to_vec())),
-            Said::Write(Change::Put(key, value)) => self.write(number, Entry::Put(&key, &value)),
-            Said::Write(Change::Del(key)) => self.write(number, Entry::Del(&key)),
+            Said::Get(key) => self.get(number, key)?,
+            Said::Write(write) => self.write(number, entry_of(&write, self.journal.clock())),
             Said::Swap(key, old, new) if self.is_value(key, old)? => self.write(number, Entry::Put(key, new)),
             Said::Swap(..) => self.answer_later(number, None),
         }
@@ -115,28 +124,50 @@ impl<D: Disk> Node<D> {
         self.waiting.writers.push_back(Writer { number, place: self.journal.last(), until: self.now + PATIENCE });
     }
 
+    // rule: N2 v1, N14 v1
+    fn get(&mut self, number: u64, key: &[u8]) -> Result<(), Error> {
+        // If the time of the key is over, that is in the log now, and in front of the answer. Without times there is nothing to look for.
+        if self.journal.has_times {
+            self.place_now(key)?;
+        }
+        self.answer_later(number, Some(key.to_vec()));
+        Ok(())
+    }
+
     // rule: N2 v1
     fn answer_later(&mut self, number: u64, key: Option<Vec<u8>>) {
         let (until, place) = (self.now + PATIENCE, self.journal.last());
         self.waiting.add_looker(number, until, key, place);
     }
 
-    /// Whether this is the value of the key behind all writes in the log, also those of which nobody knows yet whether they count. A
-    /// write that comes next counts only if all of them do, so this is right whenever it matters. The disk is read only if the length is
-    /// right. So a short line never costs a long value, and no client holds up the others with many of them.
-    // rule: N13 v1, N8 v1
-    fn is_value(&mut self, key: &[u8], value: &[u8]) -> Result<bool, Error> {
+    /// Where the value of the key stands behind all writes in the log, also those of which nobody knows yet whether they count. An
+    /// answer counts only if all of them do, so this is right whenever it matters. If the time of the value is over by the clock of this
+    /// computer, that goes into the log before anybody hears of it. So nobody with another clock can show the value again.
+    // rule: N13 v2, N14 v1
+    fn place_now(&mut self, key: &[u8]) -> Result<Option<Place>, Error> {
         while self.table.next_ahead() <= self.journal.last() {
             let bytes = self.journal.get(self.table.next_ahead())?;
             self.table.look_ahead(&bytes)?;
         }
-        match self.table.place_ahead(key).filter(|place| place.len as usize == value.len()) {
+        let place = self.table.place_ahead(key);
+        if place.is_some_and(|place| place.has_ended(self.journal.clock())) {
+            self.add(Entry::Ended(key));
+            return Ok(None);
+        }
+        Ok(place)
+    }
+
+    /// Whether this is the value of the key now. The disk is read only if the length is right. So a short line never costs a long
+    /// value, and no client holds up the others with many of them.
+    // rule: N13 v2, N8 v1
+    fn is_value(&mut self, key: &[u8], value: &[u8]) -> Result<bool, Error> {
+        match self.place_now(key)?.filter(|place| place.len as usize == value.len()) {
             Some(place) => Ok(value_at(&self.journal, place.at)? == value),
             None => Ok(false),
         }
     }
 
-    // rule: N3 v1
+    // rule: N3 v2
     pub(super) fn give_up_waiting(&mut self) {
         let Waiting { writers, lookers, found, .. } = &mut self.waiting;
         while let Some(writer) = writers.pop_front_if(|w| w.until <= self.now) {
@@ -163,7 +194,7 @@ impl Waiting {
     }
 
     /// The write that was just carried out gets its answer, if somebody here waits for it.
-    // rule: N1 v1, N3 v1
+    // rule: N1 v2, N3 v2
     pub(super) fn written(&mut self, table: &Table, output: &mut Vec<Out>) {
         if let Some(writer) = self.writers.pop_front_if(|w| w.place == table.done) {
             output.push(Out::Answer(writer.number, format!("ok {}", table.number).into_bytes()));
@@ -194,7 +225,7 @@ impl Waiting {
         Ok(())
     }
 
-    // rule: N3 v1
+    // rule: N3 v2
     pub(super) fn all_ask_again(&mut self, output: &mut Vec<Out>) {
         output.extend(self.writers.drain(..).map(|w| retry(w.number)));
         output.extend(self.lookers.drain(..).map(|l| retry(l.number)));
